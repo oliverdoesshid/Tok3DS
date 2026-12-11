@@ -21,20 +21,26 @@ AccessControlInfo:
   ReleaseKernelMajor      : "02"
   ReleaseKernelMinor      : "44"
   MemoryType              : Application
-  # 124 MB and 804 MHz are the New 3DS extra power. A .3dsx gets none of
-  # this; only this CIA does.
+  # Launch settings match the known-good OpenDSP Sound Lab CIA. The
+  # 124 MB / 804 MHz values are under test: every Tok3DS CIA crashed
+  # the HOME Menu on launch with them.
   SystemMode              : 64MB
-  SystemModeExt           : 124MB
-  CpuSpeed                : 804MHz
-  EnableL2Cache           : true
+  SystemModeExt           : Legacy
+  CpuSpeed                : 268MHz
+  EnableL2Cache           : false
   SpecialMemoryArrange    : true
   CanAccessCore2          : true
   IdealProcessor          : 0
-  # The network worker runs on the second core: allow core 0 and core 1.
-  AffinityMask            : 3
-  Priority                : 1
-  MaxCpu                  : 0xFF
+  AffinityMask            : 1
+  Priority                : 16
+  MaxCpu                  : 0x9E
   HandleTableSize         : 0x200
+  # Memory mappings from the buildtools template. Without these the
+  # kernel has no DSP or VRAM areas for the process.
+  IORegisterMapping:
+   - 1ff00000-1ff7ffff   # DSP memory
+  MemoryMapping:
+   - 1f000000-1f5fffff:r # VRAM
   ServiceAccessControl:
    - APT:U
    - cfg:u
