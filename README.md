@@ -31,15 +31,16 @@ touch screen. Videos play with the console's hardware H.264 decoder.
   3DS, but only a New model has the video decoder, so a video cannot play
   there. The `.cia` needs a New model.
 - An SD card and Wi-Fi for the first list.
-- The certificate bundle: copy `data/cacert.pem` to
-  `sdmc:/config/ssl/cacert.pem`. If Browser 3DS is already installed,
+- The certificate bundle: copy
+  [data/cacert.pem](https://github.com/oliverdoesshid/Tok3DS/raw/main/data/cacert.pem)
+  to `sdmc:/config/ssl/cacert.pem`. If Browser 3DS is already installed,
   the file is there.
 
 ## Install
 
 ### Install with FBI (QR code)
 
-<img src="docs/qr-cia.png" width="300" alt="FBI QR code for the newest Tok3DS CIA">
+<img src="docs/qr-cia.png" width="450" alt="FBI QR code for the newest Tok3DS CIA">
 
 The code points to the newest `.cia` release.
 
@@ -47,7 +48,9 @@ The code points to the newest `.cia` release.
 2. In FBI, choose **Remote Install**, then **Scan QR Code**.
 3. Scan the code.
 4. Choose **Install and delete CIA** (or **Install**).
-5. Copy the certificate file from Requirements before the first start.
+5. Copy the certificate bundle to `sdmc:/config/ssl/cacert.pem` before the
+   first start. The link is in Requirements.
+6. Start **TikTok 3DS** from the Home Menu.
 
 The `.cia` is unsigned. Turn on the Luma3DS signature patch. It needs a
 **New** model.

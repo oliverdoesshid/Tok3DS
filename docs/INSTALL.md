@@ -62,13 +62,15 @@ decoder", try the CIA.
 
 #### Install from GitHub with a QR code
 
-<img src="qr-cia.png" width="300" alt="FBI QR code for the newest Tok3DS CIA">
+<img src="qr-cia.png" width="450" alt="FBI QR code for the newest Tok3DS CIA">
 
 1. Connect the console to the internet.
 2. In **FBI**, choose **Remote Install**, then **Scan QR Code**.
 3. Scan the code.
 4. Choose **Install and delete CIA** (or **Install**).
-5. Do step 2 of this guide (the certificate file) before the first start.
+5. Copy [cacert.pem](https://github.com/oliverdoesshid/Tok3DS/raw/main/data/cacert.pem)
+   to `sdmc:/config/ssl/cacert.pem` before the first start.
+6. Start **TikTok 3DS** (the Home Menu name).
 
 The code points to the newest `.cia` release:
 <https://github.com/oliverdoesshid/Tok3DS/releases/latest/download/tiktok3ds.cia>.
