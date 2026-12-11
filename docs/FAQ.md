@@ -1,0 +1,152 @@
+# FAQ and troubleshooting
+
+## The app
+
+### Is Tok3DS an official TikTok app?
+
+No. It is an unofficial homebrew client. It is not affiliated with
+TikTok, ByteDance, tikwm or tikwmapi.
+
+### Does it work on an old 3DS or 2DS?
+
+With the `.3dsx`, the lists, covers and the Saved list work. Video does
+not: only the New 3DS, New 3DS XL, New 2DS XL and the New 3DS in a 2DS
+body have the MVD hardware decoder. The `.cia` needs a New model; it
+cannot start on an old 3DS or 2DS.
+
+### Why is there no sound?
+
+The 3DS has no AAC decoder that an app can reach. TikTok videos use AAC
+audio. The picture plays; the music does not. This is not a bug that a
+setting can fix.
+
+### Can I sign in to TikTok?
+
+No. TikTok login needs a web browser and a server that signs each
+request. A session cookie would give the app full access to the account,
+so Tok3DS never asks for a password or a cookie.
+
+The optional **Service key** is different: it is an API key for a paid
+data service, not a TikTok account.
+
+### Why does a video say "Too large"?
+
+A side of the video is over 1024 pixels. That is the limit of the
+decoder and the texture. The app refuses the file before it starts the
+decoder. Try another video; many TikTok videos are 576 wide and fit.
+
+### Why does the player say "No decoder"?
+
+- You are on an old 3DS or 2DS. The decoder is not there.
+- You are using the `.3dsx`. Its permissions may not include the
+  decoder. Use the `.cia`.
+- A dead MVD session still holds the decoder. Start the app again.
+
+If it still fails on a New model with the CIA, the console cannot play
+this file. The app shows the message and returns.
+
+### Why is a list empty or "Service busy"?
+
+The free data service allows about one request a second and has a daily
+count for each network address. The app keeps a copy of each list on the
+SD card and uses it when the service is busy.
+
+- Wait a minute, then tap **REFRESH**.
+- If there is a cached copy, the app shows it.
+- A different network gets a different count.
+- A paid key gives a larger count.
+
+### Does the app collect data?
+
+No analytics and no accounts. The app sends requests to the data service
+(tikwm.com, or api.tikwmapi.com with a key) and downloads covers and
+videos from the TikTok CDN. The service sees your network address, as any
+web request does.
+
+### Where are the files?
+
+```
+sdmc:/3ds/tok3ds/config.txt     settings and the optional key
+sdmc:/3ds/tok3ds/cache/         lists, covers and videos
+sdmc:/3ds/tok3ds/saved/         saved videos and index.txt
+```
+
+The certificate bundle is at `sdmc:/config/ssl/cacert.pem`.
+
+### How do I remove everything?
+
+Remove the title or the `.3dsx`, then delete `sdmc:/3ds/tok3ds/`. The
+certificate file is shared with other apps; keep it unless nothing needs
+it.
+
+### Why is the CIA unsigned?
+
+It is homebrew, not a Nintendo-signed title. Luma3DS must have the
+signature patch on. FBI refuses an unsigned title when the patch is off.
+
+### Why is there no banner in the Home Menu?
+
+The CIA build uses `bannertool`. If it is not in `PATH`, the CIA is built
+with no banner. Install `bannertool` and build again if you want one.
+
+### Is the key safe?
+
+The key is stored as plain text in `config.txt`. Anyone with the SD card
+can read it. The app sends it only to `api.tikwmapi.com`, and it does not
+follow redirects for that request. Do not share the card or a backup.
+Use a key that you can replace.
+
+## Network
+
+### The first list is slow
+
+The app asks the service for a list and downloads the covers one by one.
+The free service is rate limited. Later looks use the cache.
+
+### The app shows a certificate error
+
+Copy `data/cacert.pem` to `sdmc:/config/ssl/cacert.pem`. Check the
+spelling and the folders. If Browser 3DS works, the file is probably
+already there.
+
+### Can I use another data service?
+
+Yes, if it returns the same JSON as tikwm. Set `api=` in
+`config.txt`. The paths are `/feed/list`, `/feed/search` and
+`/user/posts`, with the same parameters. The paid host is
+`https://api.tikwmapi.com`; its key goes in `x-tikwmapi-key`.
+
+### Does it work offline?
+
+Saved videos and cached lists work. New lists, new covers and new videos
+need Wi-Fi.
+
+## Playback
+
+### How many frames per second?
+
+The player follows the video timing and drops late frames. The result
+depends on the video and the console. The `.cia` has the higher clock and
+more memory. There is no frame counter in this release.
+
+### Can I use the Home button during a video?
+
+The app uses the normal application mode. The Home Menu can suspend it.
+Close the app from the Home Menu if it does not return.
+
+### The video is sideways or small
+
+Portrait videos are shown in the left part of the top screen, next to the
+caption. The video keeps its shape; it is not cropped to fill the screen.
+
+### Can I save a video without playing it?
+
+Yes. Choose the row and tap **SAVE** (or press **Y**). The app downloads
+the file and adds it to Saved. Saved is separate from the cache; **CLEAR
+VIDEOS** does not remove it.
+
+## Legal
+
+TikTok and its content belong to their owners. Use the app for personal
+use and follow TikTok's terms and the law in your country. The data
+services are unofficial; they can change or stop at any time.
