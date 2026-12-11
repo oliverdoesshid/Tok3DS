@@ -30,6 +30,7 @@
 #include "net.h"
 #include "play.h"
 #include "tt.h"
+#include "update.h"
 
 #define TOP_W 400
 #define TOP_H 240
@@ -65,7 +66,9 @@ enum {
 	TASK_JSON,
 	TASK_VIDEO,
 	TASK_SAVE,
-	TASK_COVER
+	TASK_COVER,
+	TASK_UPDATE_CHECK,
+	TASK_UPDATE_DL
 };
 
 enum {
@@ -108,6 +111,16 @@ static char gCoverJobId[48];
 
 static char gStatus[140];
 static u64 gStatusUntil;
+
+/* Auto updater state. The check runs once at start and again from the
+ * UPDATE button in Settings. */
+static int gUpdChecked;
+static int gUpdAvail;
+static int gQuitAfterMsg;
+static char gUpdVer[32];
+static char gUpdUrl[TT_URL_MAX];
+
+static void draw_frame(void);
 
 /* The free service allows about 1 request a second and has a daily
  * counter for each network address. Its answers carry the counter when
@@ -711,6 +724,71 @@ static void job_finished(void)
 			cover_fail(gCoverJobId);
 		job_release();
 		gTask = TASK_NONE;
+		return;
+	}
+	if (gTask == TASK_UPDATE_CHECK) {
+		if (st == JOB_RUN)
+			return;
+		if (st == JOB_OK &&
+		    update_parse_release(job_buffer(), job_length(),
+					 gUpdVer, sizeof(gUpdVer),
+					 gUpdUrl, sizeof(gUpdUrl))) {
+			gUpdChecked = 1;
+			if (update_is_newer(gUpdVer, TT_VERSION)) {
+				gUpdAvail = 1;
+				status("Update %s is ready. Open SETTINGS.", gUpdVer);
+			} else {
+				gUpdAvail = 0;
+				if (gScreen == SC_SETTINGS)
+					status("Tok3DS %s is up to date.", TT_VERSION);
+			}
+		}
+		job_release();
+		gTask = TASK_NONE;
+		return;
+	}
+	if (gTask == TASK_UPDATE_DL) {
+		char err[256];
+		char text[512];
+
+		if (st == JOB_RUN)
+			return;
+		err[0] = 0;
+		snprintf(gTaskErr, sizeof(gTaskErr), "%s", job_error());
+		if (st == JOB_CANCEL) {
+			status("Update cancelled.");
+			job_release();
+			gTask = TASK_NONE;
+			return;
+		}
+		if (st != JOB_OK) {
+			snprintf(text, sizeof(text),
+				 "%s\n\nCheck the Wi-Fi and try again.",
+				 gTaskErr[0] ? gTaskErr
+					       : "The update did not download.");
+			job_release();
+			gTask = TASK_NONE;
+			message("Update failed", text);
+			return;
+		}
+		job_release();
+		gScreen = SC_LOADING;
+		status("Installing update %s. Do not turn off the console.",
+		       gUpdVer);
+		draw_frame();
+		if (update_install_cia(TT_UPDATE_PATH, err, sizeof(err)) == 0) {
+			gUpdAvail = 0;
+			gTask = TASK_NONE;
+			message("Update installed",
+				"Tok3DS will close now.\n\nOpen Tok3DS again for the new version.");
+			gQuitAfterMsg = 1;
+		} else {
+			gTask = TASK_NONE;
+			snprintf(text, sizeof(text),
+				 "%s\n\nThe file sdmc:/3ds/tok3ds/update.cia is on the SD card. Install it with FBI.",
+				 err[0] ? err : "The install failed.");
+			message("Update failed", text);
+		}
 		return;
 	}
 	if (gTask == TASK_NONE || st == JOB_RUN)
@@ -1487,8 +1565,10 @@ static void loading_top(void)
 	text_mid(line, 94, 0.9f, C_PINK);
 	text_mid(gTask == TASK_JSON ? "Asking the data service" :
 		 (gTask == TASK_SAVE ? "Downloading to Saved" :
-		  "Downloading the video"), 118, 0.45f, C_DIM);
-	if (gTask == TASK_VIDEO || gTask == TASK_SAVE) {
+		  (gTask == TASK_UPDATE_DL ? "Downloading the update" :
+		   "Downloading the video")), 118, 0.45f, C_DIM);
+	if (gTask == TASK_VIDEO || gTask == TASK_SAVE ||
+	    gTask == TASK_UPDATE_DL) {
 		box(40, 150, 320, 8, C_BAR);
 		if (frac < 0.0f)
 			frac = 0.0f;
@@ -1694,9 +1774,19 @@ static void settings_bot(void)
 	snprintf(line, sizeof(line), "AFTER VIDEO  %s", kAfter[gAfter]);
 	button(10, 44, 300, 32, line, C_CYAN, 1);
 	button(10, 82, 300, 32, "SERVICE KEY", C_CYAN, gKey[0] ? 1 : 0);
-	button(10, 122, 145, 32, "CLEAR COVERS", C_BAR, 0);
-	button(165, 122, 145, 32, "CLEAR VIDEOS", C_BAR, 0);
-	button(10, 160, 300, 32, "CLEAR LISTS", C_BAR, 0);
+	button(10, 122, 96, 32, "COVERS", C_BAR, 0);
+	button(112, 122, 96, 32, "VIDEOS", C_BAR, 0);
+	button(214, 122, 96, 32, "LISTS", C_BAR, 0);
+	if (gUpdAvail) {
+		snprintf(line, sizeof(line), "UPDATE TO %s", gUpdVer);
+		button(10, 160, 300, 32, line, C_PINK, 1);
+	} else if (gTask == TASK_UPDATE_CHECK) {
+		button(10, 160, 300, 32, "CHECKING FOR UPDATE...", C_BAR, 0);
+	} else if (gTask == TASK_UPDATE_DL) {
+		button(10, 160, 300, 32, "DOWNLOADING UPDATE...", C_BAR, 0);
+	} else {
+		button(10, 160, 300, 32, "CHECK FOR UPDATE", C_CYAN, 1);
+	}
 	button(10, 198, 300, 30, "BACK", C_PINK, 1);
 }
 
@@ -2026,6 +2116,44 @@ static void list_input(u32 down, int touched, int px, int py)
 	}
 }
 
+static int update_check_start(void)
+{
+	if (gTask != TASK_NONE || job_json(TT_UPDATE_API) != 0)
+		return -1;
+	gTask = TASK_UPDATE_CHECK;
+	gTaskErr[0] = 0;
+	return 0;
+}
+
+static void update_button(void)
+{
+	if (gTask != TASK_NONE) {
+		status("Please wait for the current download to finish.");
+		return;
+	}
+	if (!gUpdChecked) {
+		if (update_check_start() == 0)
+			status("Checking for updates...");
+		else
+			status("The worker is busy. Try again in a moment.");
+		return;
+	}
+	if (!gUpdAvail) {
+		status("Tok3DS %s is up to date.", TT_VERSION);
+		return;
+	}
+	snprintf(gListTitle, sizeof(gListTitle), "UPDATE %s", gUpdVer);
+	gPrevScreen = SC_SETTINGS;
+	gTaskErr[0] = 0;
+	gScreen = SC_LOADING;
+	gTask = TASK_UPDATE_DL;
+	if (job_file(gUpdUrl, TT_UPDATE_PATH, TT_UPDATE_MAX) != 0) {
+		gTask = TASK_NONE;
+		message("Busy", "The worker is still stopping the last request. "
+			"Wait a moment and try again.");
+	}
+}
+
 static void settings_input(u32 down, int touched, int px, int py)
 {
 	if (down & KEY_B) {
@@ -2055,19 +2183,23 @@ static void settings_input(u32 down, int touched, int px, int py)
 		gScreen = SC_ACCOUNT;
 		return;
 	}
-	if (tap(px, py, 10, 122, 145, 32, touched)) {
+	if (tap(px, py, 10, 122, 96, 32, touched)) {
 		clear_cache(0);
 		status("The cover cache is empty.");
 		return;
 	}
-	if (tap(px, py, 165, 122, 145, 32, touched)) {
+	if (tap(px, py, 112, 122, 96, 32, touched)) {
 		clear_cache(1);
 		status("The video cache is empty.");
 		return;
 	}
-	if (tap(px, py, 10, 160, 300, 32, touched)) {
+	if (tap(px, py, 214, 122, 96, 32, touched)) {
 		clear_lists();
 		status("The list cache is empty. REFRESH asks again.");
+		return;
+	}
+	if (tap(px, py, 10, 160, 300, 32, touched)) {
+		update_button();
 		return;
 	}
 	if (tap(px, py, 10, 198, 300, 30, touched))
@@ -2076,6 +2208,11 @@ static void settings_input(u32 down, int touched, int px, int py)
 
 static void message_input(u32 down, int touched, int px, int py)
 {
+	if (gQuitAfterMsg && ((down & (KEY_A | KEY_B)) ||
+	    tap(px, py, 110, 150, 100, 40, touched))) {
+		gQuit = 1;
+		return;
+	}
 	if ((down & (KEY_A | KEY_B)) ||
 	    tap(px, py, 110, 150, 100, 40, touched)) {
 		gRetryWanted = 0;
@@ -2144,6 +2281,9 @@ int main(int argc, char **argv)
 	} else if (err[0]) {
 		status("%s", err);
 	}
+	/* Quiet update check: a failure here stays silent. */
+	if (netRc == 0)
+		(void)update_check_start();
 
 	for (i = 0; i < 4; i++)
 		gArtId[i][0] = 0;

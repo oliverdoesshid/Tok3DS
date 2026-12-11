@@ -195,6 +195,7 @@ AccessControlInfo:
   # Service List
   ServiceAccessControl:
    - APT:U
+   - am:net
    - cfg:u
    - dsp::DSP
    - fs:USER
@@ -213,6 +214,7 @@ SystemControlInfo:
   StackSize: 0x40000
   # Modules that run services listed above
   Dependency:
+    am: 0x0004013000001502
     cfg: 0x0004013000001702
     dsp: 0x0004013000001a02
     gsp: 0x0004013000001c02

@@ -130,6 +130,15 @@ signature patch on. FBI refuses an unsigned title when the patch is off.
 The CIA build uses `bannertool`. If it is not in `PATH`, the CIA is built
 with no banner. Install `bannertool` and build again if you want one.
 
+### How do updates work?
+
+Tok3DS checks GitHub for the newest release when it starts, and again
+when you tap CHECK FOR UPDATE in Settings. If a newer version exists,
+the button reads UPDATE TO x.y.z. Tap it and the app downloads the new
+CIA and installs it. The app then closes; open it again for the new
+version. If the install step fails, the file stays at
+`sdmc:/3ds/tok3ds/update.cia`; install that file with FBI instead.
+
 ### Is the key safe?
 
 The key is stored as plain text in `config.txt`. Anyone with the SD card

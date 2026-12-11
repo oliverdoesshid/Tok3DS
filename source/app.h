@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-#define TT_VERSION "1.1.2"
+#define TT_VERSION "1.1.3"
 
 /* Where the app keeps its files on the SD card. */
 #define TT_DIR       "sdmc:/3ds/tok3ds"
@@ -19,6 +19,10 @@
 #define TT_SAVED_IDX TT_DIR "/saved/index.txt"
 /* Audio diagnostic log: one line per video play. */
 #define TT_AUDIO_LOG TT_DIR "/audio.log"
+/* Auto updater: the newest GitHub release and the downloaded CIA. */
+#define TT_UPDATE_API "https://api.github.com/repos/oliverdoesshid/Tok3DS/releases/latest"
+#define TT_UPDATE_PATH TT_DIR "/update.cia"
+#define TT_UPDATE_MAX (32u * 1024u * 1024u)
 #define TT_CA_PATH   "sdmc:/config/ssl/cacert.pem"
 #define TT_API_DEFAULT "https://tikwm.com/api"
 /* The paid service of the same vendor. The feed paths match. */
