@@ -11,7 +11,7 @@
  *   Y                  keep the video on the SD card (Saved)
  *   B                  back
  *   START              quit from the home screen
- *   Touch              every button and every row
+ *   Touch              every button; one tap on a row plays it
  */
 #include <3ds.h>
 #include <citro2d.h>
@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 
 #include "app.h"
+#include "audio.h"
 #include "image.h"
 #include "job.h"
 #include "net.h"
@@ -441,7 +442,9 @@ static void message(const char *title, const char *text)
 {
 	snprintf(gMsgTitle, sizeof(gMsgTitle), "%s", title ? title : "");
 	snprintf(gMsgText, sizeof(gMsgText), "%s", text ? text : "");
-	if (gScreen != SC_MESSAGE)
+	/* A loading screen put the screen to return to in gPrevScreen before
+	 * it started the job. Keep it, so B goes back to that list. */
+	if (gScreen != SC_MESSAGE && gScreen != SC_LOADING)
 		gPrevScreen = gScreen;
 	gScreen = SC_MESSAGE;
 }
@@ -1351,7 +1354,7 @@ static void home_top(void)
 	box(188, 120, 100, 3, C_PINK);
 	text("New 3DS / New 2DS XL", 54, 138, 0.42f, C_CYAN);
 	text("Video: H.264 by the hardware decoder.", 54, 156, 0.4f, C_DIM);
-	text("Sound: off. This console has no AAC decoder.", 54, 172, 0.4f, C_DIM);
+	text("Sound: on. AAC audio plays in the player.", 54, 172, 0.4f, C_DIM);
 	text("Data: ", 54, 208, 0.34f, C_DIM);
 	text_w(gApi, 86, 208, 0.34f, 300, C_DIM);
 }
@@ -1517,7 +1520,7 @@ static void settings_top(void)
 	text_w(line, 18, 84, 0.5f, 364, C_CYAN);
 	text(kAfterWhy[gAfter], 18, 102, 0.4f, C_DIM);
 	text("Video: H.264 by the hardware decoder.", 18, 124, 0.4f, C_DIM);
-	text("Sound: off. The 3DS has no AAC decoder for apps.", 18, 140,
+	text("Sound: on. AAC audio plays in the player.", 18, 140,
 	     0.4f, C_DIM);
 	text("The lists come from the free service below.", 18, 156, 0.4f, C_DIM);
 	text_w(gApi, 18, 174, 0.36f, 364, C_CYAN);
@@ -1988,15 +1991,14 @@ static void list_input(u32 down, int touched, int px, int py)
 			continue;
 		if (n >= list_count())
 			return;
-		if (n == list_sel()) {
-			if (saved)
-				play_saved();
-			else
-				play_index(gSel);
-		} else if (saved) {
+		/* One tap plays: choose the row and open it. The player
+		 * downloads the file by itself when it is not on the card. */
+		if (saved) {
 			gSavedSel = n;
+			play_saved();
 		} else {
 			gSel = n;
+			play_index(gSel);
 		}
 		return;
 	}
@@ -2190,6 +2192,7 @@ int main(int argc, char **argv)
 
 	task_cancel();
 	job_exit();
+	audio_shutdown();
 	arts_clear();
 	image_exit();
 	net_exit();

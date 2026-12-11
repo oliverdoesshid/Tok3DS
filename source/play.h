@@ -1,8 +1,8 @@
 /*
  * play.h - play one TikTok video on the top screen.
  *
- * The hardware H.264 decoder (MVD) does the picture. The 3DS has no AAC
- * decoder that an app can reach, so the sound stays off.
+ * The hardware H.264 decoder (MVD) does the picture. OpenDSP supplies an
+ * AAC decoder, so a video with an AAC track also has sound.
  */
 #ifndef TOK3DS_PLAY_H
 #define TOK3DS_PLAY_H

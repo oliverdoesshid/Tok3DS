@@ -17,6 +17,7 @@
 
 typedef struct {
 	FILE *f;
+	long pos;              /* file position after the last read, -1 unknown */
 	uint32_t width;        /* picture width in pixels */
 	uint32_t height;
 	uint32_t timescale;    /* ticks per second of the video track */
@@ -35,6 +36,24 @@ typedef struct {
 	int hasAudio;         /* 1 when the file has a sound track */
 	int audioAac;         /* 1 when that track is AAC (mp4a) */
 	int audioPcm;         /* 1 when it is PCM (lpcm, sowt, twos) */
+
+	/* Sound track. The core rate and channel count come from the AAC
+	 * config; HE-AAC reports its LC core (usually half the output rate). */
+	uint32_t aTimescale;  /* audio track ticks per second */
+	uint32_t aDuration;   /* audio track length in ticks */
+	uint32_t aFrameTicks; /* ticks of one sample; 0 when unknown */
+	uint32_t aRate;       /* AAC core sample rate */
+	uint32_t aOutRate;    /* rate after SBR, when the config says so */
+	uint32_t aChannels;   /* core channels: 1 or 2 */
+	uint32_t aObjectType; /* AAC object type: 2 = LC, 5/29 = HE */
+	uint32_t aSfIndex;    /* core sample rate index for ADTS */
+	uint32_t aBlocks;     /* raw data blocks in one sample */
+	uint32_t aSampleCount;
+	uint32_t aMaxSample;
+	uint32_t *aSizes;
+	uint64_t *aOffsets;
+	uint8_t aCfg[64];     /* AudioSpecificConfig, for reference */
+	uint32_t aCfgLen;
 } Mp4;
 
 /* Open the file and read its video track. Returns 0 on success, and one of
@@ -64,5 +83,19 @@ uint32_t mp4_sample_at(const Mp4 *m, uint32_t ms);
 
 /* Milliseconds from the file start to sample i. */
 uint32_t mp4_sample_ms(const Mp4 *m, uint32_t i);
+
+/* Copy one AAC sample. Returns its byte count, or -1 on a read error. */
+long mp4_audio_sample(Mp4 *m, uint32_t i, unsigned char *buf, size_t cap);
+
+/* Put an ADTS header in front of one AAC sample. Returns the new length,
+ * or -1 when out is too small. */
+int mp4_audio_adts(const Mp4 *m, const unsigned char *in, size_t n,
+		   unsigned char *out, size_t cap);
+
+/* Milliseconds from the start of the sound track to sample i. */
+uint32_t mp4_audio_ms(const Mp4 *m, uint32_t i);
+
+/* First AAC sample at or after the time in milliseconds. */
+uint32_t mp4_audio_at(const Mp4 *m, uint32_t ms);
 
 #endif

@@ -55,12 +55,13 @@ in the folder is removed by `build.sh` so it cannot pass for a new build.
 
 ## The CIA
 
-`resources/cia.rsf` sets the values the video decoder needs:
+`resources/cia.rsf` sets the values the video decoder and the sound need:
 
 - service `mvd:STD` in the access list
 - module `mvd` (`0004013020004102`) in the dependency list
 - kernel release 2.44 or later
 - 124 MB, 804 MHz, the L2 cache and affinity mask 3
+- service `dsp::DSP` and module `dsp` (`0004013000001a02`) for sound
 
 The title ID is `000400000FF3D600`; the product code and the rest are in
 the same file.
@@ -81,10 +82,10 @@ Check the title ID, the memory size, the clock, the service list and the
 kernel version.
 
 The app also starts in **Azahar**. The home screen and the other screens
-can be tried there, but the network, the touch screen and the video were
-not tested in the emulator. The video decoder cannot work: Azahar has no
-working MVD, so `play.c` returns "No decoder". Use real hardware for
-playback tests.
+can be tried there, but the network, the touch screen, the video and the
+sound were not tested in the emulator. The video decoder cannot work:
+Azahar has no working MVD, so `play.c` returns "No decoder". Use real
+hardware for playback and sound tests.
 
 ## Source map
 
@@ -92,7 +93,8 @@ playback tests.
 | --- | --- |
 | `source/main.c` | Screens, input, settings, lists, covers and playback control |
 | `source/play.c` | MVD video player and its UI |
-| `source/mp4.c` | MP4 demuxer: sample tables, H.264 NAL units |
+| `source/audio.c` | AAC sound: OpenDSP decoder and the ndsp wave ring |
+| `source/mp4.c` | MP4 demuxer: sample tables, H.264 NAL units and AAC samples |
 | `source/job.c` | Worker thread for network and file jobs |
 | `source/net.c` | curl, HTTPS, headers, cancel and rate-limit values |
 | `source/tt.c` | Data service paths and JSON to `TtVideo` |
@@ -101,6 +103,7 @@ playback tests.
 | `source/stb_image.h` | Public-domain JPEG/PNG decoder |
 | `source/app.h` | Shared types, paths and limits |
 | `resources/cia.rsf` | CIA permissions and memory |
+| `libs/opendsp/` | AAC decoder, DSP firmware, headers and BSD-2-Clause license |
 | `data/cacert.pem` | CA bundle for HTTPS |
 
 `app.h`, `tt.c` and `json.c` do not use 3DS headers for the list logic,
@@ -118,7 +121,9 @@ files use libctru or citro2d.
   so most videos get one row copy per frame. A width that is already a
   power of two goes to the texture with one display transfer.
 - The player targets the video's own timing and drops late frames. It
-  does not play audio: there is no reachable AAC decoder for an app.
+  plays AAC sound through OpenDSP and ndsp. HE-AAC plays its LC core:
+  mono at half the stated rate. The vendored library and its firmware
+  need no `dspfirm.cdc` file.
 
 ## Test the data service
 

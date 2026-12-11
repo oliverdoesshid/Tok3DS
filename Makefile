@@ -26,8 +26,8 @@ APP_AUTHOR      := oliverdoesshid
 
 ARCH    := -march=armv6k -mtune=mpcore -mfpu=vfp -mfloat-abi=hard -mtp=soft
 
-LIBS    := -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lcitro2d -lcitro3d -lctru -lm
-LIBDIRS := $(CTRULIB) $(PORTLIBS)
+LIBS    := -lopendsp -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lcitro2d -lcitro3d -lctru -lm
+LIBDIRS := $(CURDIR)/libs/opendsp $(CTRULIB) $(PORTLIBS)
 LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
 INCLUDEPATHS := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
                 $(foreach dir,$(LIBDIRS),-I$(dir)/include)

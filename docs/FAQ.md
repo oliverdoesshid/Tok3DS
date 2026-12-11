@@ -14,11 +14,41 @@ not: only the New 3DS, New 3DS XL, New 2DS XL and the New 3DS in a 2DS
 body have the MVD hardware decoder. The `.cia` needs a New model; it
 cannot start on an old 3DS or 2DS.
 
-### Why is there no sound?
+### Why does a video have no sound?
 
-The 3DS has no AAC decoder that an app can reach. TikTok videos use AAC
-audio. The picture plays; the music does not. This is not a bug that a
-setting can fix.
+Many videos have an AAC track, and Tok3DS plays it with OpenDSP. A video
+with no sound track plays silent. TikTok often uses HE-AAC: the app plays
+its LC core, so the sound is mono at 22050 Hz and can lack the highest
+notes. The player says "the audio did not start" when the DSP service did
+not start. Use the `.cia`, and start the app again.
+
+### Sound test checklist (New 3DS)
+
+Use the `.cia` on a New 3DS or New 2DS XL. Do the steps in order and stop
+at the first step that fails.
+
+1. Install the `.cia` and start the app. Open the **FOR YOU** list.
+2. Tap a video with a music track. It downloads and plays by itself.
+3. Listen. The bottom bar shows **SOUND ON** when sound plays, and
+   **SOUND OFF - the audio did not start** when it does not.
+4. If the sound is hollow or wrong, press **A** to pause it, then **A**
+   again to resume it. Press **B** to go back.
+5. Play one more video. This checks that the second video still works.
+
+If a step fails, open `sdmc:/3ds/tok3ds/audio.log` on a PC. Send the
+last line. It looks like this:
+
+```
+be=0 set=0 first=0 rate=0 ch=0 err=0
+```
+
+- `be` is the OpenDSP backend. `0` means no decoder opened.
+- `set` is `1` when a first decode result is in the line, `0` when no
+  decode got that far.
+- `first` is the result of the first decode. `0` means it worked.
+- `rate` and `ch` are the sample rate and channel count of the first
+  decode.
+- `err` counts the decodes, timeouts and reads that failed.
 
 ### Can I sign in to TikTok?
 

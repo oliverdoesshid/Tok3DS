@@ -1,0 +1,5 @@
+OpenDSP
+Source: https://github.com/Cellenseres/OpenDSP
+Commit: 5629b9108aa479180bc54d9f4a42cfa1466b4b59
+License: BSD 2-Clause (see LICENSE)
+Built with devkitARM for the Nintendo 3DS.

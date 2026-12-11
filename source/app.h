@@ -17,6 +17,8 @@
 #define TT_CACHE_DIR TT_DIR "/cache"
 #define TT_SAVED_DIR TT_DIR "/saved"
 #define TT_SAVED_IDX TT_DIR "/saved/index.txt"
+/* Audio diagnostic log: one line per video play. */
+#define TT_AUDIO_LOG TT_DIR "/audio.log"
 #define TT_CA_PATH   "sdmc:/config/ssl/cacert.pem"
 #define TT_API_DEFAULT "https://tikwm.com/api"
 /* The paid service of the same vendor. The feed paths match. */

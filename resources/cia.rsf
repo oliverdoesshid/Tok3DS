@@ -38,6 +38,7 @@ AccessControlInfo:
   ServiceAccessControl:
    - APT:U
    - cfg:u
+   - dsp::DSP
    - fs:USER
    - gsp::Gpu
    - hid:USER
@@ -244,6 +245,7 @@ SystemControlInfo:
   # mvd is loaded only for a process that lists it here. Without this line
   # the service call hangs: the CIA version never plays a video.
   Dependency:
+    dsp: 0x0004013000001a02
     mvd: 0x0004013020004102
     soc: 0x0004013000002e02
     ssl: 0x0004013000002f02

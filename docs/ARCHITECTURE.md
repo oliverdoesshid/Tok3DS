@@ -10,8 +10,8 @@ and one worker thread for network and file jobs.
 - Reads the buttons and the touch screen with libctru.
 - Runs the screen state machine.
 - Draws both screens with citro2d at the display rate.
-- Runs the video player (`play.c`), which owns the MVD decoder and the
-  video texture while it is open.
+- Runs the video player (`play.c`), which owns the MVD decoder, the video
+  texture and the audio ring while it is open.
 
 **Worker thread** (`job.c`)
 
@@ -84,7 +84,24 @@ The decoder and the texture stop at 1024 pixels on a side. MVD input must
 be in the 0x30 window on a New 3DS; the app converts the address with
 `osConvertOldLINEARMemToNew()`.
 
-The player does not touch the audio. There is no AAC decoder for apps.
+## Audio
+
+1. `mp4.c` reads the AAC sample table, the track timescale and the AAC
+   config. It gives one AAC sample at a time.
+2. `audio.c` puts an ADTS header in front of each sample and gives it to
+   OpenDSP's AAC decoder. HE-AAC plays its LC core: mono at half the
+   stated rate (22050 Hz for a 44.1 kHz video).
+3. The PCM goes into four linear wave buffers for ndsp, each about
+   0.19 s at 22050 Hz. The main loop fills them after a picture.
+4. A pause stops the ndsp channel. A seek clears the ring and resets the
+   decoder. The picture and the sound start together on the first frame.
+5. OpenDSP supplies its own DSP firmware, so no `dspfirm.cdc` file is
+   needed. `opendspInit()` replaces `ndspInit()`; the library is in
+   `libs/opendsp/` with its BSD-2-Clause license.
+6. OpenDSP starts once and stays up. At the end of a video, `audio.c`
+   closes only the AAC decoder and the wave queue, so the next video
+   loads no firmware and allocates no wave buffers again.
+   `audio_shutdown()` stops OpenDSP at the app exit.
 
 ## SD card
 
@@ -122,6 +139,11 @@ The video decoder needs more than a normal app:
 - the `mvd` module as a dependency
 - kernel 2.44 or later
 - 124 MB, 804 MHz, the L2 cache, affinity mask 3
+
+Sound needs the DSP:
+
+- `dsp::DSP` in the service access list
+- the `dsp` module as a dependency
 
 `resources/cia.rsf` holds them. `main.c` also calls
 `osSetSpeedupEnable(true)`. A `.3dsx` cannot set these values, which is

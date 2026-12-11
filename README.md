@@ -9,20 +9,21 @@ Browse the For You list, search by words, or open one creator's posts.
 Covers, captions and counts are on the top screen. The list is on the
 touch screen. Videos play with the console's hardware H.264 decoder.
 
-> **Sound is off.** The 3DS has no AAC decoder that an app can use. The
-> picture is there, the music is not.
+> **Sound is on.** The app decodes the video's AAC track with OpenDSP.
+> HE-AAC plays its LC core: mono at 22050 Hz.
 
 ## Features
 
 - For You, search and creator lists
 - Covers, captions, plays, likes, comments and shares
 - Hardware video decoding (MVD) on New models
+- Sound from the video's AAC track, with OpenDSP
 - Downloads on the SD card, in the Saved list
 - Big video view: a portrait video is turned to fill the top screen
 - Offline copy of the last list
 - Region choice for the trend list
 - Next / repeat / back at the end of a video
-- Touch and buttons
+- Touch and buttons; one tap on a row plays the video
 - Optional paid data service key
 
 ## Requirements
@@ -31,6 +32,7 @@ touch screen. Videos play with the console's hardware H.264 decoder.
   3DS, but only a New model has the video decoder, so a video cannot play
   there. The `.cia` needs a New model.
 - An SD card and Wi-Fi for the first list.
+- No DSP firmware file is needed: OpenDSP and its firmware are in the app.
 - The certificate bundle: copy
   [data/cacert.pem](https://github.com/oliverdoesshid/Tok3DS/raw/main/data/cacert.pem)
   to `sdmc:/config/ssl/cacert.pem`. If Browser 3DS is already installed,
@@ -89,7 +91,7 @@ Full steps, updates and removal are in [docs/INSTALL.md](docs/INSTALL.md).
 | X | switch the video view (player) |
 | B | back, or stop the video |
 | START | quit from the home screen |
-| Touch | every button and every row |
+| Touch | every button; one tap on a row plays it |
 
 In the player: **A** pauses, **B** stops, **R** goes to the next video,
 **L** to the previous one, **LEFT / RIGHT** jumps 10 seconds. **Y**
@@ -201,24 +203,30 @@ The full tool list, the CIA requirements and the source map are in
 
 - The .3dsx and the .cia build with no warnings from this source.
 - `ctrtool` reads the CIA as title `000400000FF3D600`, with 804 MHz, the
-  L2 cache, affinity mask 3, service `mvd:STD` and kernel 2.44.
+  L2 cache, affinity mask 3, services `mvd:STD` and `dsp::DSP`, and
+  kernel 2.44.
 - The app starts in the Azahar emulator, makes its SD folders and draws
   the home screen.
+- The MP4 audio parser was tested on a PC with a real TikTok video: 134
+  AAC samples, valid ADTS frames, and 6.2 seconds of sound from ffmpeg.
 - The paid service answers 401 for a missing or wrong key, and its feed,
   search and user paths match the free service paths.
 
 Not checked in this release: playback on real hardware (Azahar has no
-working MVD), sound, the network from the emulator, and the touch screen.
-Try a video on a New 3DS with the .cia first. If the decoder does not
-start, start the app once more: a dead MVD session can hold the decoder
-for a moment.
+working MVD), sound on real hardware, the network from the emulator, and
+the touch screen. Try a video on a New 3DS with the .cia first. If the
+decoder does not start, start the app once more: a dead MVD session can
+hold the decoder for a moment. If the player says the audio did not
+start, check the DSP service and start the app again.
 
 ## Credits
 
 Built with [devkitPro](https://devkitpro.org/): libctru, citro2d,
-citro3d, curl and mbedTLS. The certificate bundle comes from the curl
-project. `stb_image.h` is public domain. The icon, banner and code are by
-the Tok3DS author.
+citro3d, curl and mbedTLS. The AAC decoder and DSP firmware come from
+[OpenDSP](https://github.com/Cellenseres/OpenDSP), BSD-2-Clause; the
+license and source note are in `libs/opendsp/`. The certificate bundle
+comes from the curl project. `stb_image.h` is public domain. The icon,
+banner and code are by the Tok3DS author.
 
 Tok3DS is not affiliated with TikTok, ByteDance, tikwm or tikwmapi.
 TikTok is a trademark of its owner.

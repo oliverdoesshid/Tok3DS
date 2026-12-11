@@ -17,9 +17,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
+#include "app.h"
+#include "audio.h"
 #include "mp4.h"
 #include "tt.h"
+
+/* The audio log keeps only its last lines, so it stays small. */
+#define AUDIO_LOG_MAX_BYTES 16384
+#define AUDIO_LOG_KEEP      300
 
 #define TOP_W 400
 #define TOP_H 240
@@ -77,6 +84,21 @@ static C2D_Text tTime;
 static u64 now_ms(void)
 {
 	return osGetTime();
+}
+
+static void toggle_pause(int *paused, u64 *pausedAt, u64 *startMs)
+{
+	*paused = !*paused;
+	if (*paused) {
+		*pausedAt = now_ms();
+		audio_pause(1);
+	} else {
+		if (*pausedAt) {
+			*startMs += now_ms() - *pausedAt;
+			*pausedAt = 0;
+		}
+		audio_pause(0);
+	}
 }
 
 static void make_static(C2D_Text *t, const char *s)
@@ -656,6 +678,89 @@ static void save_now(const Art *cover, C3D_RenderTarget *top,
 	save_note(note, cap);
 }
 
+/* A download blocks the loop: pause the sound, then move the clock past
+ * the wait so the picture and the sound stay together. */
+static void save_block(const Art *cover, C3D_RenderTarget *top,
+		       C3D_RenderTarget *bot, u32 shownMs, u32 totalMs,
+		       int paused, int big, char *note, size_t cap, u64 *startMs)
+{
+	u64 t0 = now_ms();
+	int wasPaused = paused;
+
+	if (!wasPaused)
+		audio_pause(1);
+	save_now(cover, top, bot, shownMs, totalMs, paused, big, note, cap);
+	if (!wasPaused) {
+		*startMs += now_ms() - t0;
+		audio_pause(0);
+	}
+}
+
+/* Append one diagnostic line to the audio log. When the file passes
+ * AUDIO_LOG_MAX_BYTES, rewrite it with only its last AUDIO_LOG_KEEP
+ * lines, so it stays small after many plays. */
+static void audio_log_line(const AudioDiag *ad)
+{
+	char line[96];
+	struct stat st;
+	FILE *f;
+	long sz;
+	char *buf;
+	char *p;
+	int n;
+
+	snprintf(line, sizeof(line),
+		 "be=%u set=%u first=%u rate=%u ch=%u err=%u\n",
+		 (unsigned)ad->backend, (unsigned)ad->firstResultSet,
+		 (unsigned)ad->firstResult, (unsigned)ad->rate,
+		 (unsigned)ad->channels, (unsigned)ad->errorCount);
+	f = fopen(TT_AUDIO_LOG, "a");
+	if (!f)
+		return;
+	fputs(line, f);
+	fclose(f);
+
+	if (stat(TT_AUDIO_LOG, &st) != 0 || st.st_size < AUDIO_LOG_MAX_BYTES)
+		return;
+	sz = (long)st.st_size;
+	buf = (char *)malloc((size_t)sz + 1);
+	if (!buf) {
+		/* A very large old log: clear it, so trimming resumes from
+		 * an empty file on the next play. */
+		f = fopen(TT_AUDIO_LOG, "wb");
+		if (f)
+			fclose(f);
+		return;
+	}
+	f = fopen(TT_AUDIO_LOG, "rb");
+	if (!f || fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+		if (f)
+			fclose(f);
+		free(buf);
+		return;
+	}
+	fclose(f);
+	buf[sz] = 0;
+
+	/* Walk back to the start of the last AUDIO_LOG_KEEP lines. */
+	p = buf + sz;
+	n = 0;
+	while (p > buf && n <= AUDIO_LOG_KEEP) {
+		p--;
+		if (*p == '\n')
+			n++;
+	}
+	if (p > buf) {
+		p++;
+		f = fopen(TT_AUDIO_LOG, "wb");
+		if (f) {
+			fwrite(p, 1, (size_t)(buf + sz - p), f);
+			fclose(f);
+		}
+	}
+	free(buf);
+}
+
 int play_video(const char *path, const TtVideo *v, const Art *cover,
 	       C3D_RenderTarget *top, C3D_RenderTarget *bot)
 {
@@ -669,12 +774,17 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 	int result = PLAY_END;
 	int firstFrame = 1;
 	int late = 0;
-	int shownBlank = 0;
+	int blankChecked = 0;
+	int diagLogged = 0;
 	u32 shownMs = 0;
 	char note[96];
 	char capLines[9][96];
 	int capCount = 0;
 	u32 down;
+	int au;
+	int audioOn;
+	u64 pausedAt = 0;
+	u64 loopLast;
 
 	if (!path || !top || !bot || !v)
 		return PLAY_NOREAD;
@@ -696,11 +806,16 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		return PLAY_NOPLAY;
 	}
 
+	/* Sound is optional: a failure here leaves a silent video. */
+	au = audio_open(&m);
+	audioOn = (au == 1);
+
 	sBuf = C2D_TextBufNew(4096);
 	sStatic = C2D_TextBufNew(8192);
 	sTimeBuf = C2D_TextBufNew(1024);
 	sTimeUp = 0;
 	if (!sBuf || !sStatic || !sTimeBuf) {
+		audio_close();
 		mp4_close(&m);
 		player_free();
 		return PLAY_NOREAD;
@@ -736,7 +851,13 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		else
 			line[0] = 0;
 		make_static(&tMusic, line);
-		make_static(&tSound, "SOUND OFF - the 3DS has no AAC decoder");
+		if (audioOn)
+			make_static(&tSound, "SOUND ON - AAC audio");
+		else if (!m.hasAudio)
+			make_static(&tSound, "SOUND OFF - no sound track");
+		else
+			make_static(&tSound,
+				    "SOUND OFF - the audio did not start");
 
 		snprintf(line, sizeof(line), "@%s",
 			 v->user[0] ? v->user : "tok3ds");
@@ -747,8 +868,14 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		make_static(&tHelp1,
 			    "A pause   B stop   X view   Y download   R next   L prev");
 		make_static(&tHelp2, "LEFT / RIGHT  jump 10 seconds");
-		make_static(&tSound2,
-			    "Sound is off. This console has no AAC decoder.");
+		if (audioOn)
+			make_static(&tSound2, "Sound: on. AAC audio plays.");
+		else if (!m.hasAudio)
+			make_static(&tSound2,
+				    "Sound: off. This video has no sound track.");
+		else
+			make_static(&tSound2,
+				    "Sound: off. The audio decoder did not start.");
 		make_static(&tPause, "PAUSE");
 		make_static(&tResume, "RESUME");
 		make_static(&tStop, "STOP");
@@ -764,6 +891,7 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 	sNalSize = m.maxSample + 64 * 1024;
 	sNal = (u8 *)linearMemAlign(sNalSize, 0x1000);
 	if (!sRaw || !sNal) {
+		audio_close();
 		mp4_close(&m);
 		player_free();
 		return PLAY_NOREAD;
@@ -773,11 +901,13 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 	sNalNew = osConvertOldLINEARMemToNew(sNal);
 
 	if (mvd_start(&m) != 0) {
+		audio_close();
 		mp4_close(&m);
 		player_free();
 		return PLAY_NOMVD;
 	}
 	if (!C3D_TexInit(&sTex, (u16)sTexW, (u16)sTexH, GPU_RGB565)) {
+		audio_close();
 		mp4_close(&m);
 		player_free();
 		return PLAY_NOREAD;
@@ -788,6 +918,7 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 	send_param(m.pps, m.ppsLen);
 
 	startMs = now_ms();
+	loopLast = startMs;
 	i = 0;
 	note[0] = 0;
 
@@ -795,6 +926,16 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		long n;
 		long ab;
 		Result prc;
+		u64 loopNow = now_ms();
+
+		/* The Home Menu can stop us for a while. Move the clock and
+		 * rebuild the sound ring at the last picture. */
+		if (!paused && audioOn && loopNow > loopLast + 1000) {
+			startMs += loopNow - loopLast;
+			audio_seek(shownMs);
+			audio_pause(0);
+		}
+		loopLast = loopNow;
 
 		hidScanInput();
 		if (!aptMainLoop()) {
@@ -807,7 +948,7 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 			break;
 		}
 		if (down & KEY_A)
-			paused = !paused;
+			toggle_pause(&paused, &pausedAt, &startMs);
 		if (down & KEY_R) {
 			result = PLAY_NEXT;
 			break;
@@ -818,15 +959,17 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		}
 		if (down & KEY_X)
 			big = !big;
-		if (down & KEY_Y)
-			save_now(cover, top, bot, shownMs, totalMs, paused, big,
-				 note, sizeof(note));
+		if (down & KEY_Y) {
+			save_block(cover, top, bot, shownMs, totalMs, paused, big,
+				   note, sizeof(note), &startMs);
+			loopLast = now_ms();
+		}
 		if (down & KEY_TOUCH) {
 			touchPosition tp;
 
 			hidTouchRead(&tp);
 			if (tp.px >= 8 && tp.px < 66 && tp.py >= 92 && tp.py < 126) {
-				paused = !paused;
+				toggle_pause(&paused, &pausedAt, &startMs);
 				continue;
 			}
 			if (tp.px >= 70 && tp.px < 128 && tp.py >= 92 && tp.py < 126) {
@@ -835,8 +978,9 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 			}
 			if (tp.px >= 132 && tp.px < 190 && tp.py >= 92 &&
 			    tp.py < 126) {
-				save_now(cover, top, bot, shownMs, totalMs, paused,
-					 big, note, sizeof(note));
+				save_block(cover, top, bot, shownMs, totalMs, paused,
+					   big, note, sizeof(note), &startMs);
+				loopLast = now_ms();
 				continue;
 			}
 			if (tp.px >= 194 && tp.px < 252 && tp.py >= 92 &&
@@ -866,8 +1010,11 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 			send_param(m.pps, m.ppsLen);
 			i = s;
 			startMs = now_ms() - (u64)mp4_sample_ms(&m, i);
+			if (audioOn)
+				audio_seek(mp4_sample_ms(&m, i));
 			firstFrame = 1;
 			late = 0;
+			loopLast = now_ms();
 			continue;
 		}
 
@@ -903,6 +1050,31 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 			/* the decoder needs a second look at the first unit */
 			mvdstdProcessVideoFrame(sNalNew, (size_t)ab, 0, NULL);
 			firstFrame = 0;
+			/* Start the sound with this picture, or resume it after a
+			 * seek; the clock starts at the same moment. */
+			if (audioOn) {
+				audio_start();
+				audio_pause(0);
+				/* Do not say the sound is on until PCM waits in
+				 * the ring. A decoder that opened but made no sound
+				 * gets the silent message. */
+				if (!audio_playing()) {
+					audioOn = 0;
+					audio_pause(1);
+					make_static(&tSound,
+						    "SOUND OFF - the audio did not start");
+					make_static(&tSound2,
+						    "Sound: off. The audio decoder did not start.");
+				}
+			}
+			if (au != 0 && !diagLogged) {
+				AudioDiag ad;
+
+				diagLogged = 1;
+				audio_get_diag(&ad);
+				audio_log_line(&ad);
+			}
+			startMs = now_ms() - (u64)mp4_sample_ms(&m, i);
 		}
 		{
 			Result rrc = mvdstdRenderVideoFrame(NULL, true);
@@ -923,20 +1095,24 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		}
 		late = 0;
 
-		if (!shownBlank && i > 20 && out_blank()) {
-			shownBlank = 1;
-			snprintf(note, sizeof(note),
-				 "The decoder did not draw a picture.");
-		}
-
 		C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 		upload_frame();
+		/* Look once. A full scan of the picture costs too much to do at
+		 * every frame; upload_frame() has just invalidated the cache, so
+		 * these bytes are the decoder's output. */
+		if (!blankChecked && i > 20) {
+			blankChecked = 1;
+			if (out_blank())
+				snprintf(note, sizeof(note),
+					 "The decoder did not draw a picture.");
+		}
 		C2D_SceneBegin(top);
 		C2D_TextBufClear(sBuf);
 		draw_top(cover, shownMs, totalMs, 0, note, big);
 		C2D_SceneBegin(bot);
 		draw_bot(shownMs, totalMs, 0, big);
 		C3D_FrameEnd(0);
+		audio_pump();
 		i++;
 		{
 			u64 due = startMs + (u64)mp4_sample_ms(&m, i);
@@ -952,6 +1128,7 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		}
 	}
 
+	audio_close();
 	mp4_close(&m);
 	player_free();
 	return result;

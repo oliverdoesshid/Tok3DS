@@ -143,33 +143,365 @@ typedef struct {
 	uint32_t spc;    /* samples in each chunk from here */
 } Stsc;
 
-/* Note the sound track of this trak, without reading its samples.
- * A video trak is left to parse_trak. */
-static void note_audio_track(const unsigned char *p, uint32_t n, Mp4 *m)
+static const uint32_t kAacRates[13] = {
+	96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050,
+	16000, 12000, 11025, 8000, 7350
+};
+
+static uint32_t rate_index(uint32_t rate)
 {
-	const unsigned char *mdia, *hdlr, *minf, *stbl, *stsd;
-	uint32_t l, mdiaLen, bLen, stblLen, stsdLen;
+	uint32_t i;
+
+	for (i = 0; i < 13; i++)
+		if (kAacRates[i] == rate)
+			return i;
+	/* The nearest lower rate keeps the ADTS header valid. */
+	for (i = 1; i < 13; i++)
+		if (rate > kAacRates[i])
+			return i - 1;
+	return 4;
+}
+
+typedef struct {
+	const unsigned char *p;
+	uint32_t nbits;
+	uint32_t bit;
+} BitRd;
+
+static uint32_t br_bits(BitRd *b, int n)
+{
+	uint32_t v = 0;
+
+	while (n-- > 0) {
+		if (b->bit >= b->nbits)
+			return v;
+		v = (v << 1) | ((b->p[b->bit >> 3] >>
+				(7 - (b->bit & 7))) & 1u);
+		b->bit++;
+	}
+	return v;
+}
+
+/* Read the AudioSpecificConfig. HE-AAC reports its LC core rate and
+ * channels, then the output rate after SBR. */
+static void apply_asc(Mp4 *m)
+{
+	BitRd b;
+	uint32_t aot, sf, ch, rate;
+
+	if (!m->aCfgLen)
+		return;
+	b.p = m->aCfg;
+	b.nbits = m->aCfgLen * 8;
+	b.bit = 0;
+	aot = br_bits(&b, 5);
+	if (aot == 31)
+		aot = 32 + br_bits(&b, 6);
+	sf = br_bits(&b, 4);
+	rate = sf == 15 ? br_bits(&b, 24) :
+		(sf < 13 ? kAacRates[sf] : 0);
+	ch = br_bits(&b, 4);
+	m->aOutRate = rate;
+	if (aot == 5 || aot == 29) {
+		uint32_t esf = br_bits(&b, 4);
+		uint32_t erate = esf == 15 ? br_bits(&b, 24) :
+			(esf < 13 ? kAacRates[esf] : 0);
+
+		if (erate)
+			m->aOutRate = erate;
+	}
+	if (rate)
+		m->aRate = rate;
+	if (ch >= 1 && ch <= 2)
+		m->aChannels = ch;
+	m->aObjectType = aot;
+	m->aSfIndex = sf < 13 ? sf : rate_index(m->aRate);
+}
+
+/* Read one ES descriptor. Lengths use 7-bit continuation bytes. */
+static int desc_next(const unsigned char **pp, const unsigned char *end,
+		      uint32_t *tag, const unsigned char **body, uint32_t *len)
+{
+	const unsigned char *p = *pp;
+	uint32_t l = 0;
+	int k = 0;
+
+	if (!p || p >= end)
+		return 0;
+	*tag = *p++;
+	while (p < end) {
+		uint8_t c = *p++;
+
+		l = (l << 7) | (c & 0x7f);
+		if (!(c & 0x80))
+			break;
+		if (++k > 4)
+			return 0;
+	}
+	if ((uint32_t)(end - p) < l)
+		return 0;
+	*body = p;
+	*len = l;
+	*pp = p + l;
+	return 1;
+}
+
+/* The DecoderSpecificInfo inside an esds box holds the ASC. */
+static int esds_asc(const unsigned char *p, uint32_t n, Mp4 *m)
+{
+	const unsigned char *end = p + n;
+	const unsigned char *body;
+	uint32_t tag, len;
+
+	if (!desc_next(&p, end, &tag, &body, &len) || tag != 0x03 || len < 3)
+		return 0;
+	{
+		uint8_t flags = body[2];
+		const unsigned char *q = body + 3;
+		const unsigned char *qe = body + len;
+
+		if (flags & 0x80)
+			q += 2;
+		if (flags & 0x40) {
+			if (q >= qe)
+				return 0;
+			q += 1 + q[0];
+		}
+		if (flags & 0x20)
+			q += 2;
+		if (q > qe)
+			return 0;
+		p = q;
+		end = qe;
+	}
+	if (!desc_next(&p, end, &tag, &body, &len) || tag != 0x04 || len < 13)
+		return 0;
+	p = body + 13;
+	if (!desc_next(&p, body + len, &tag, &body, &len) || tag != 0x05)
+		return 0;
+	if (len > sizeof(m->aCfg))
+		len = sizeof(m->aCfg);
+	memcpy(m->aCfg, body, len);
+	m->aCfgLen = len;
+	apply_asc(m);
+	return 1;
+}
+
+/* The stsd entry of a sound track: rate, channels, AAC config. */
+static int parse_audio_stsd(const unsigned char *p, uint32_t n, Mp4 *m)
+{
+	uint32_t count;
+	uint32_t o = 8;
+
+	if (n < 16)
+		return 0;
+	count = rd32(p + 4);
+	if (count == 0)
+		return 0;
+	while (o + 8 <= n) {
+		uint32_t sz = rd32(p + o);
+		const unsigned char *e = p + o;
+		const unsigned char *q;
+
+		if (sz < 36 || o + sz > n)
+			return 0;
+		if (memcmp(e + 4, "mp4a", 4) == 0) {
+			uint32_t ch = rd16(e + 24);
+			uint32_t rate = rd32(e + 32) >> 16;
+
+			m->audioAac = 1;
+			m->aChannels = (ch == 1 || ch == 2) ? ch : 2;
+			m->aRate = rate ? rate : 44100;
+			m->aOutRate = m->aRate;
+			m->aObjectType = 2;
+			m->aSfIndex = rate_index(m->aRate);
+			/* the fixed audio sample entry is 36 bytes; the
+			 * esds box follows it */
+			for (q = e + 36; q + 8 <= e + sz; q++) {
+				uint32_t z;
+
+				if (memcmp(q + 4, "esds", 4) != 0)
+					continue;
+				z = rd32(q);
+				if (z >= 12 && q + z <= e + sz)
+					esds_asc(q + 12, z - 12, m);
+				break;
+			}
+			return 1;
+		}
+		if (memcmp(e + 4, "lpcm", 4) == 0 ||
+		    memcmp(e + 4, "sowt", 4) == 0 ||
+		    memcmp(e + 4, "twos", 4) == 0) {
+			m->audioPcm = 1;
+			return 1;
+		}
+		o += sz;
+	}
+	return 0;
+}
+
+/* The sound track: locate its AAC samples, so the player can decode them. */
+static int parse_audio_trak(const unsigned char *p, uint32_t n, Mp4 *m)
+{
+	const unsigned char *mdia, *mdhd, *hdlr, *minf, *stbl;
+	uint32_t l, mdiaLen, stblLen, bLen;
+	const unsigned char *stsd, *stts, *stsc, *stsz, *stco;
+	uint32_t stsdLen = 0, sttsLen = 0, stscLen = 0, stszLen = 0;
+	uint32_t stcoLen = 0;
+	uint32_t i, sampleCount, uniform, chunkCount, scCount;
+	int64_t written = 0;
+	int wideOffsets = 0;
+	Stsc *sc = NULL;
+	int ok = 0;
 
 	if (m->hasAudio)
-		return;
+		return 0;
 	if (!box_find(p, p + n, "mdia", &mdia, &mdiaLen))
-		return;
+		return 0;
 	if (!box_find(mdia, mdia + mdiaLen, "hdlr", &hdlr, &l) || l < 12)
-		return;
+		return 0;
 	if (memcmp(hdlr + 8, "soun", 4) != 0)
-		return;
+		return 0;
 	m->hasAudio = 1;
-	if (box_find(mdia, mdia + mdiaLen, "minf", &minf, &bLen) &&
-	    box_find(minf, minf + bLen, "stbl", &stbl, &stblLen) &&
-	    box_find(stbl, stbl + stblLen, "stsd", &stsd, &stsdLen) &&
-	    stsdLen >= 16) {
-		if (memcmp(stsd + 12, "mp4a", 4) == 0)
-			m->audioAac = 1;
-		else if (memcmp(stsd + 12, "lpcm", 4) == 0 ||
-			 memcmp(stsd + 12, "sowt", 4) == 0 ||
-			 memcmp(stsd + 12, "twos", 4) == 0)
-			m->audioPcm = 1;
+
+	if (box_find(mdia, mdia + mdiaLen, "mdhd", &mdhd, &l) && l >= 24) {
+		if (mdhd[0] == 1 && l >= 32) {
+			m->aTimescale = rd32(mdhd + 20);
+			m->aDuration = (uint32_t)rd64(mdhd + 24);
+		} else {
+			m->aTimescale = rd32(mdhd + 12);
+			m->aDuration = rd32(mdhd + 16);
+		}
 	}
+	if (!box_find(mdia, mdia + mdiaLen, "minf", &minf, &bLen))
+		return 0;
+	if (!box_find(minf, minf + bLen, "stbl", &stbl, &stblLen))
+		return 0;
+
+	if (box_find(stbl, stbl + stblLen, "stsd", &stsd, &stsdLen) &&
+	    !parse_audio_stsd(stsd, stsdLen, m))
+		return 0;
+	if (!m->audioAac)
+		return 0;
+
+	if (box_find(stbl, stbl + stblLen, "stts", &stts, &sttsLen) &&
+	    sttsLen >= 16) {
+		uint32_t entries = rd32(stts + 4);
+
+		if (entries == 0 || sttsLen < 8 + entries * 8)
+			return 0;
+		m->aFrameTicks = rd32(stts + 12);
+		for (i = 0; i < entries; i++)
+			written += (int64_t)rd32(stts + 8 + i * 8) *
+				   (int64_t)rd32(stts + 12 + i * 8);
+		if (written > 0)
+			m->aDuration = (uint32_t)written;
+	}
+	if (m->aFrameTicks == 0)
+		m->aFrameTicks = 1024;
+	if (m->aTimescale == 0)
+		m->aTimescale = m->aRate ? m->aRate : 44100;
+
+	if (!box_find(stbl, stbl + stblLen, "stsz", &stsz, &stszLen) ||
+	    stszLen < 12)
+		return 0;
+	uniform = rd32(stsz + 4);
+	sampleCount = rd32(stsz + 8);
+	if (sampleCount == 0 || sampleCount > SAMPLE_MAX)
+		return 0;
+	if (uniform == 0 && stszLen < 12 + sampleCount * 4)
+		return 0;
+
+	if (box_find(stbl, stbl + stblLen, "stco", &stco, &stcoLen) &&
+	    stcoLen >= 8) {
+		chunkCount = rd32(stco + 4);
+		if (stcoLen < 8 + chunkCount * 4)
+			return 0;
+	} else if (box_find(stbl, stbl + stblLen, "co64", &stco,
+			    &stcoLen) && stcoLen >= 8) {
+		chunkCount = rd32(stco + 4);
+		wideOffsets = 1;
+		if (stcoLen < 8 + chunkCount * 4 * 2)
+			return 0;
+	} else {
+		return 0;
+	}
+	if (chunkCount == 0)
+		return 0;
+
+	if (!box_find(stbl, stbl + stblLen, "stsc", &stsc, &stscLen) ||
+	    stscLen < 8)
+		return 0;
+	scCount = rd32(stsc + 4);
+	if (scCount == 0 || stscLen < 8 + scCount * 12)
+		return 0;
+	sc = (Stsc *)calloc((size_t)scCount, sizeof(Stsc));
+	if (!sc)
+		return 0;
+	for (i = 0; i < scCount; i++) {
+		sc[i].first = rd32(stsc + 8 + i * 12);
+		sc[i].spc = rd32(stsc + 12 + i * 12);
+	}
+
+	m->aSizes = (uint32_t *)malloc((size_t)sampleCount * sizeof(uint32_t));
+	m->aOffsets = (uint64_t *)malloc((size_t)sampleCount * sizeof(uint64_t));
+	if (!m->aSizes || !m->aOffsets)
+		goto out;
+
+	m->aMaxSample = 0;
+	for (i = 0; i < sampleCount; i++) {
+		uint32_t s = uniform ? uniform : rd32(stsz + 12 + i * 4);
+
+		if (s == 0 || s > 8u * 1024u * 1024u)
+			goto out;
+		m->aSizes[i] = s;
+		if (s > m->aMaxSample)
+			m->aMaxSample = s;
+	}
+	m->aSampleCount = sampleCount;
+
+	{
+		uint32_t si = 0;
+		uint32_t c;
+		int e = 0;
+
+		for (c = 0; c < chunkCount && si < sampleCount; c++) {
+			uint64_t off = wideOffsets ?
+				rd64(stco + 8 + (size_t)c * 8) :
+				(uint64_t)rd32(stco + 8 + (size_t)c * 4);
+			uint32_t spc;
+			uint32_t k;
+
+			while (e + 1 < (int)scCount &&
+			       sc[e + 1].first <= c + 1)
+				e++;
+			spc = sc[e].spc;
+			for (k = 0; k < spc && si < sampleCount; k++) {
+				m->aOffsets[si] = off;
+				off += m->aSizes[si];
+				si++;
+			}
+		}
+		if (si != sampleCount)
+			goto out;
+	}
+
+	/* HE-AAC has one core block per sample. Plain LC can hold more
+	 * than one block when stts says 2048 ticks. */
+	m->aBlocks = 1;
+	if (m->aObjectType == 2 && m->aFrameTicks >= 1024 &&
+	    m->aFrameTicks % 1024 == 0) {
+		uint32_t b = m->aFrameTicks / 1024;
+
+		if (b >= 1 && b <= 4)
+			m->aBlocks = b;
+	}
+	ok = 1;
+out:
+	free(sc);
+	if (!ok)
+		m->aSampleCount = 0;
+	return ok;
 }
 
 static int parse_trak(const unsigned char *p, uint32_t n, Mp4 *m)
@@ -342,6 +674,24 @@ out:
 }
 
 
+/* Read bytes at a file offset. Samples that follow the last read need no
+ * seek: the video samples run in order, and so do the audio samples. */
+static int read_at(Mp4 *m, uint64_t off, unsigned char *buf, uint32_t n)
+{
+	if (m->pos < 0 || (uint64_t)m->pos != off) {
+		if (fseek(m->f, (long)off, SEEK_SET) != 0) {
+			m->pos = -1;
+			return 0;
+		}
+	}
+	if (fread(buf, 1, n, m->f) != n) {
+		m->pos = -1;
+		return 0;
+	}
+	m->pos = (long)(off + (uint64_t)n);
+	return 1;
+}
+
 int mp4_open(Mp4 *m, const char *path)
 {
 	unsigned char *buf = NULL;
@@ -355,6 +705,7 @@ int mp4_open(Mp4 *m, const char *path)
 	if (!m || !path)
 		return MP4_ERR_OPEN;
 	memset(m, 0, sizeof(*m));
+	m->pos = -1;
 	m->f = fopen(path, "rb");
 	if (!m->f)
 		return MP4_ERR_OPEN;
@@ -418,6 +769,7 @@ int mp4_open(Mp4 *m, const char *path)
 	}
 	if (fread(buf, 1, moovSize, m->f) != moovSize)
 		goto fail;
+	m->pos = -1;
 
 	/* the first video track wins */
 	p = buf;
@@ -437,7 +789,7 @@ int mp4_open(Mp4 *m, const char *path)
 		if (sz < hlen || (uint64_t)(end - p) < sz)
 			break;
 		if (memcmp(p + 4, "trak", 4) == 0) {
-			note_audio_track(p + hlen, (uint32_t)(sz - hlen), m);
+			parse_audio_trak(p + hlen, (uint32_t)(sz - hlen), m);
 			if (found != 2 &&
 			    parse_trak(p + hlen, (uint32_t)(sz - hlen), m))
 				found = 2;
@@ -468,11 +820,14 @@ void mp4_close(Mp4 *m)
 	free(m->sizes);
 	free(m->offsets);
 	free(m->keys);
+	free(m->aSizes);
+	free(m->aOffsets);
 	free(m->sps);
 	free(m->pps);
 	if (m->f)
 		fclose(m->f);
 	memset(m, 0, sizeof(*m));
+	m->pos = -1;
 }
 
 long mp4_sample(Mp4 *m, uint32_t i, unsigned char *buf, size_t cap)
@@ -484,9 +839,7 @@ long mp4_sample(Mp4 *m, uint32_t i, unsigned char *buf, size_t cap)
 	n = m->sizes[i];
 	if (n > cap)
 		return -1;
-	if (fseek(m->f, (long)m->offsets[i], SEEK_SET) != 0)
-		return -1;
-	if (fread(buf, 1, n, m->f) != n)
+	if (!read_at(m, m->offsets[i], buf, n))
 		return -1;
 	return (long)n;
 }
@@ -552,5 +905,82 @@ uint32_t mp4_sample_at(const Mp4 *m, uint32_t ms)
 	s = (uint32_t)(ticks / m->frameTicks);
 	if (s >= m->sampleCount)
 		s = m->sampleCount ? m->sampleCount - 1 : 0;
+	return s;
+}
+
+long mp4_audio_sample(Mp4 *m, uint32_t i, unsigned char *buf, size_t cap)
+{
+	uint32_t n;
+
+	if (!m || !m->f || !buf || i >= m->aSampleCount)
+		return -1;
+	n = m->aSizes[i];
+	if (n > cap)
+		return -1;
+	if (!read_at(m, m->aOffsets[i], buf, n))
+		return -1;
+	return (long)n;
+}
+
+int mp4_audio_adts(const Mp4 *m, const unsigned char *in, size_t n,
+		   unsigned char *out, size_t cap)
+{
+	uint32_t profile, sf, ch, blocks, len;
+
+	if (!m || !in || !out || n == 0 || n + 7 > cap)
+		return -1;
+	if (m->aObjectType == 1)
+		profile = 0;
+	else if (m->aObjectType == 3)
+		profile = 2;
+	else if (m->aObjectType == 4)
+		profile = 3;
+	else
+		profile = 1;
+	sf = m->aSfIndex <= 12 ? m->aSfIndex : rate_index(m->aRate);
+	if (sf > 12)
+		return -1;
+	ch = m->aChannels;
+	if (ch < 1 || ch > 2)
+		ch = 2;
+	blocks = m->aBlocks;
+	if (blocks < 1 || blocks > 4)
+		blocks = 1;
+	len = (uint32_t)n + 7;
+	if (len > 0x1fff)
+		return -1;
+	out[0] = 0xff;
+	out[1] = 0xf1; /* MPEG-4, layer 0, no CRC */
+	out[2] = (unsigned char)(((profile & 3) << 6) |
+				  ((sf & 15) << 2) | ((ch >> 2) & 1));
+	out[3] = (unsigned char)(((ch & 3) << 6) | ((len >> 11) & 3));
+	out[4] = (unsigned char)((len >> 3) & 0xff);
+	out[5] = (unsigned char)(((len & 7) << 5) | 0x1f);
+	out[6] = (unsigned char)(0xfc | ((blocks - 1) & 3));
+	memcpy(out + 7, in, n);
+	return (int)len;
+}
+
+uint32_t mp4_audio_ms(const Mp4 *m, uint32_t i)
+{
+	uint64_t ms;
+
+	if (!m || m->aTimescale == 0 || m->aFrameTicks == 0)
+		return 0;
+	ms = (uint64_t)i * m->aFrameTicks * 1000u / m->aTimescale;
+	return (uint32_t)ms;
+}
+
+uint32_t mp4_audio_at(const Mp4 *m, uint32_t ms)
+{
+	uint64_t ticks;
+	uint32_t s;
+
+	if (!m || m->aFrameTicks == 0 || m->aTimescale == 0)
+		return 0;
+	ticks = (uint64_t)ms * m->aTimescale / 1000u;
+	s = (uint32_t)(ticks / m->aFrameTicks);
+	if (s >= m->aSampleCount)
+		s = m->aSampleCount ? m->aSampleCount - 1 : 0;
 	return s;
 }

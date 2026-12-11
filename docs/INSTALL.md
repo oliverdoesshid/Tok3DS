@@ -104,7 +104,8 @@ The CIA title ID is `000400000FF3D600`. It asks for:
 - Open **FOR YOU** with **A** or a touch.
 - The first list can take a few seconds. The free data service allows
   about one request a second.
-- Tap a row to choose a video, then **PLAY**.
+- Tap a row to play the video at once. The app downloads the file first
+  when it is not on the SD card.
 
 If the app shows a certificate or network error, check the file from
 step 2 and the Wi-Fi. See [FAQ](FAQ.md).
