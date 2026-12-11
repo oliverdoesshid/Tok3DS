@@ -4,7 +4,8 @@
  * The decoder gets one access unit at a time, in Annex B form, from the
  * linear memory. It writes the picture at the size of the stream. The CPU
  * copies the rows into a texture sized buffer, the GPU tiles it with one
- * display transfer, and the top screen draws the picture on the left.
+ * display transfer, and the top screen draws the picture: small beside the
+ * caption, or large in the big view.
  *
  * A CIA must meet four conditions for the decoder: the mvd:STD service,
  * the mvd module dependency, a kernel release of 2.44 or later, and the
@@ -60,7 +61,8 @@ static C2D_Text tUser, tName, tStats1, tStats2, tMusic, tSound;
 static C2D_Text tCap[9];
 static int tCapN;
 static C2D_Text tNow, tHelp1, tHelp2, tSound2;
-static C2D_Text tPause, tResume, tStop, tNext;
+static C2D_Text tPause, tResume, tStop, tNext, tDownload;
+static C2D_Text tBig, tNormal;
 static C2D_Text tBotPaused, tBotMusic, tBotUser, tBotTitle;
 static C2D_Text tTopPaused;
 static C2D_Text tTime;
@@ -367,6 +369,45 @@ static void draw_video(const Art *cover)
 			NULL, scale, scale);
 }
 
+/* Big view: the whole top screen for the picture. A portrait video is
+ * turned 90 degrees, so the viewer turns the console sideways. */
+static void draw_video_big(void)
+{
+	C2D_Image img;
+	Tex3DS_SubTexture sub;
+	float scale;
+	float cw, ch;
+
+	if (!sTexUp || !sOut)
+		return;
+
+	sub.width = (u16)sPicW;
+	sub.height = (u16)sPicH;
+	sub.left = 0.0f;
+	sub.right = (float)sPicW / (float)sTexW;
+	sub.top = 1.0f;
+	sub.bottom = 1.0f - (float)sPicH / (float)sTexH;
+	img.tex = &sTex;
+	img.subtex = &sub;
+
+	if (sPicH > sPicW) {
+		/* the turned picture is sPicH wide and sPicW high */
+		scale = (float)TOP_W / (float)sPicH;
+		if ((float)TOP_H / (float)sPicW < scale)
+			scale = (float)TOP_H / (float)sPicW;
+		C2D_DrawImageAtRotated(img, TOP_W / 2.0f, TOP_H / 2.0f, 0.5f,
+				       -1.5707963f, NULL, scale, scale);
+	} else {
+		scale = (float)TOP_W / (float)sPicW;
+		if ((float)TOP_H / (float)sPicH < scale)
+			scale = (float)TOP_H / (float)sPicH;
+		cw = (float)sPicW * scale;
+		ch = (float)sPicH * scale;
+		C2D_DrawImageAt(img, (TOP_W - cw) / 2.0f,
+				(TOP_H - ch) / 2.0f, 0.5f, NULL, scale, scale);
+	}
+}
+
 /* Split the caption into lines that fit the panel. */
 static int wrap_caption(const char *s, char lines[][96], int maxLines,
 			float maxW, float scale)
@@ -453,7 +494,7 @@ int play_available(void)
 }
 
 static void draw_top(const Art *cover, u32 ms, u32 totalMs, int paused,
-		     const char *note)
+		     const char *note, int big)
 {
 	char line[180];
 	u32 secs = ms / 1000;
@@ -461,17 +502,8 @@ static void draw_top(const Art *cover, u32 ms, u32 totalMs, int paused,
 	int i;
 
 	C2D_DrawRectSolid(0, 0, 0.0f, TOP_W, TOP_H, C_BG);
-	draw_video(cover);
 
-	draw_fit(&tUser, 154, 5, 0.5f, 236, C_CYAN);
-	draw_fit(&tName, 154, 21, 0.4f, 236, C_DIM);
-	for (i = 0; i < tCapN; i++)
-		draw_fit(&tCap[i], 154, 38.0f + i * 13.0f, 0.43f, 238, C_TEXT);
-	draw_fit(&tStats1, 154, 171, 0.42f, 238, C_DIM);
-	draw_fit(&tStats2, 154, 185, 0.42f, 238, C_DIM);
-	draw_fit(&tMusic, 154, 200, 0.38f, 238, C_DIM);
-	draw_fit(&tSound, 154, 220, 0.32f, 238, C_DIM);
-
+	/* The bottom screen uses the same clock in both views. */
 	if (!sTimeUp || secs != sTimeSecs || totalMs != sTimeTotal) {
 		u32 tsecs = totalMs / 1000;
 
@@ -485,6 +517,41 @@ static void draw_top(const Art *cover, u32 ms, u32 totalMs, int paused,
 		sTimeTotal = totalMs;
 		sTimeUp = 1;
 	}
+
+	if (big) {
+		draw_video_big();
+		if (!sTexUp || !sOut)
+			draw_now("Preparing the video...", 8, 8, 0.45f, 220,
+				 C_DIM);
+		if (paused) {
+			/* two bars read in any direction */
+			C2D_DrawRectSolid(190, 100, 0.9f, 8, 40, C_PINK);
+			C2D_DrawRectSolid(202, 100, 0.9f, 8, 40, C_PINK);
+		}
+		if (note && note[0]) {
+			/* dark strip, so the note reads over a bright frame */
+			C2D_DrawRectSolid(0, 218, 0.75f, TOP_W, 18, C_BG);
+			draw_now(note, 8, 222, 0.34f, 200, C_TEXT);
+		}
+		C2D_DrawRectSolid(0, TOP_H - 3, 0.7f, TOP_W, 3, C_BAR);
+		if (frac < 0.0f)
+			frac = 0.0f;
+		if (frac > 1.0f)
+			frac = 1.0f;
+		C2D_DrawRectSolid(0, TOP_H - 3, 0.8f, TOP_W * frac, 3,
+				  C_PINK);
+		return;
+	}
+
+	draw_video(cover);
+	draw_fit(&tUser, 154, 5, 0.5f, 236, C_CYAN);
+	draw_fit(&tName, 154, 21, 0.4f, 236, C_DIM);
+	for (i = 0; i < tCapN; i++)
+		draw_fit(&tCap[i], 154, 38.0f + i * 13.0f, 0.43f, 238, C_TEXT);
+	draw_fit(&tStats1, 154, 171, 0.42f, 238, C_DIM);
+	draw_fit(&tStats2, 154, 185, 0.42f, 238, C_DIM);
+	draw_fit(&tMusic, 154, 200, 0.38f, 238, C_DIM);
+	draw_fit(&tSound, 154, 220, 0.32f, 238, C_DIM);
 	draw_fit(&tTime, 8, 218, 0.45f, 132, C_TEXT);
 	if (paused)
 		draw_fit(&tTopPaused, 8, 188, 0.8f, 120, C_PINK);
@@ -504,14 +571,35 @@ static void button_t(float x, float y, float w, float h, C2D_Text *t)
 	float tw, th;
 	float scale = 0.44f;
 
+	/* A narrow button shrinks its label instead of overhanging. */
+	C2D_TextGetDimensions(t, scale, scale, &tw, &th);
+	if (tw > w - 8.0f) {
+		scale *= (w - 8.0f) / tw;
+		C2D_TextGetDimensions(t, scale, scale, &tw, &th);
+	}
 	C2D_DrawRectSolid(x, y, 0.1f, w, h, C_PANEL);
 	C2D_DrawRectSolid(x, y + h - 2, 0.2f, w, 2, C_BAR);
-	C2D_TextGetDimensions(t, scale, scale, &tw, &th);
 	C2D_DrawText(t, C2D_WithColor, x + (w - tw) / 2.0f,
 		     y + (h - th) / 2.0f + 1.0f, 0.5f, scale, scale, C_TEXT);
 }
 
-static void draw_bot(u32 ms, u32 totalMs, int paused)
+static void save_note(char *note, size_t cap)
+{
+	int sr = app_save_current();
+
+	if (sr == 0)
+		snprintf(note, cap, "Downloaded to Saved.");
+	else if (sr == 1)
+		snprintf(note, cap, "Already downloaded.");
+	else if (sr == -1)
+		snprintf(note, cap, "Saved is full.");
+	else if (sr == -3)
+		snprintf(note, cap, "The list did not save.");
+	else
+		snprintf(note, cap, "The download failed.");
+}
+
+static void draw_bot(u32 ms, u32 totalMs, int paused, int big)
 {
 	float frac = totalMs ? (float)ms / (float)totalMs : 0.0f;
 
@@ -530,9 +618,11 @@ static void draw_bot(u32 ms, u32 totalMs, int paused)
 		frac = 1.0f;
 	C2D_DrawRectSolid(8, 72, 0.2f, 304 * frac, 6, C_PINK);
 
-	button_t(8, 92, 92, 34, paused ? &tResume : &tPause);
-	button_t(108, 92, 92, 34, &tStop);
-	button_t(208, 92, 104, 34, &tNext);
+	button_t(8, 92, 58, 34, paused ? &tResume : &tPause);
+	button_t(70, 92, 58, 34, &tStop);
+	button_t(132, 92, 58, 34, &tDownload);
+	button_t(194, 92, 58, 34, big ? &tNormal : &tBig);
+	button_t(256, 92, 58, 34, &tNext);
 
 	draw_fit(&tHelp1, 8, 140, 0.42f, 304, C_DIM);
 	draw_fit(&tHelp2, 8, 158, 0.42f, 304, C_DIM);
@@ -543,6 +633,29 @@ static void draw_bot(u32 ms, u32 totalMs, int paused)
 		draw_fit(&tBotMusic, 8, 210, 0.4f, 304, C_DIM);
 }
 
+/* One full frame, so a slow SD copy does not look like a crash. */
+static void draw_once(const Art *cover, C3D_RenderTarget *top,
+		      C3D_RenderTarget *bot, u32 shownMs, u32 totalMs,
+		      int paused, int big, const char *note)
+{
+	C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+	C2D_SceneBegin(top);
+	C2D_TextBufClear(sBuf);
+	draw_top(cover, shownMs, totalMs, paused, note, big);
+	C2D_SceneBegin(bot);
+	draw_bot(shownMs, totalMs, paused, big);
+	C3D_FrameEnd(0);
+}
+
+static void save_now(const Art *cover, C3D_RenderTarget *top,
+		     C3D_RenderTarget *bot, u32 shownMs, u32 totalMs,
+		     int paused, int big, char *note, size_t cap)
+{
+	snprintf(note, cap, "Downloading to Saved...");
+	draw_once(cover, top, bot, shownMs, totalMs, paused, big, note);
+	save_note(note, cap);
+}
+
 int play_video(const char *path, const TtVideo *v, const Art *cover,
 	       C3D_RenderTarget *top, C3D_RenderTarget *bot)
 {
@@ -551,6 +664,7 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 	u32 totalMs;
 	u64 startMs;
 	int paused = 0;
+	int big = 1;
 	int rc;
 	int result = PLAY_END;
 	int firstFrame = 1;
@@ -630,7 +744,8 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		make_static(&tBotTitle, v->title[0] ? v->title : "");
 		make_static(&tBotMusic, v->music[0] ? v->music : "Tok3DS");
 		make_static(&tNow, "NOW PLAYING");
-		make_static(&tHelp1, "A pause   B stop   R next   L previous");
+		make_static(&tHelp1,
+			    "A pause   B stop   X view   Y download   R next   L prev");
 		make_static(&tHelp2, "LEFT / RIGHT  jump 10 seconds");
 		make_static(&tSound2,
 			    "Sound is off. This console has no AAC decoder.");
@@ -638,6 +753,9 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		make_static(&tResume, "RESUME");
 		make_static(&tStop, "STOP");
 		make_static(&tNext, "NEXT");
+		make_static(&tDownload, "DOWNLOAD");
+		make_static(&tBig, "BIG");
+		make_static(&tNormal, "NORMAL");
 		make_static(&tBotPaused, "Paused");
 		make_static(&tTopPaused, "PAUSED");
 	}
@@ -698,19 +816,36 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 			result = PLAY_PREV;
 			break;
 		}
+		if (down & KEY_X)
+			big = !big;
+		if (down & KEY_Y)
+			save_now(cover, top, bot, shownMs, totalMs, paused, big,
+				 note, sizeof(note));
 		if (down & KEY_TOUCH) {
 			touchPosition tp;
 
 			hidTouchRead(&tp);
-			if (tp.px >= 8 && tp.px < 100 && tp.py >= 92 && tp.py < 126) {
+			if (tp.px >= 8 && tp.px < 66 && tp.py >= 92 && tp.py < 126) {
 				paused = !paused;
 				continue;
 			}
-			if (tp.px >= 108 && tp.px < 200 && tp.py >= 92 && tp.py < 126) {
+			if (tp.px >= 70 && tp.px < 128 && tp.py >= 92 && tp.py < 126) {
 				result = PLAY_STOP;
 				break;
 			}
-			if (tp.px >= 208 && tp.px < 312 && tp.py >= 92 && tp.py < 126) {
+			if (tp.px >= 132 && tp.px < 190 && tp.py >= 92 &&
+			    tp.py < 126) {
+				save_now(cover, top, bot, shownMs, totalMs, paused,
+					 big, note, sizeof(note));
+				continue;
+			}
+			if (tp.px >= 194 && tp.px < 252 && tp.py >= 92 &&
+			    tp.py < 126) {
+				big = !big;
+				continue;
+			}
+			if (tp.px >= 256 && tp.px < 314 && tp.py >= 92 &&
+			    tp.py < 126) {
 				result = PLAY_NEXT;
 				break;
 			}
@@ -740,9 +875,9 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 			C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 			C2D_SceneBegin(top);
 			C2D_TextBufClear(sBuf);
-			draw_top(cover, shownMs, totalMs, 1, note);
+			draw_top(cover, shownMs, totalMs, 1, note, big);
 			C2D_SceneBegin(bot);
-			draw_bot(shownMs, totalMs, 1);
+			draw_bot(shownMs, totalMs, 1, big);
 			C3D_FrameEnd(0);
 			svcSleepThread(30000000LL);
 			continue;
@@ -798,9 +933,9 @@ int play_video(const char *path, const TtVideo *v, const Art *cover,
 		upload_frame();
 		C2D_SceneBegin(top);
 		C2D_TextBufClear(sBuf);
-		draw_top(cover, shownMs, totalMs, 0, note);
+		draw_top(cover, shownMs, totalMs, 0, note, big);
 		C2D_SceneBegin(bot);
-		draw_bot(shownMs, totalMs, 0);
+		draw_bot(shownMs, totalMs, 0, big);
 		C3D_FrameEnd(0);
 		i++;
 		{

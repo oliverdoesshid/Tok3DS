@@ -68,10 +68,21 @@ web request does.
 ```
 sdmc:/3ds/tok3ds/config.txt     settings and the optional key
 sdmc:/3ds/tok3ds/cache/         lists, covers and videos
-sdmc:/3ds/tok3ds/saved/         saved videos and index.txt
+sdmc:/3ds/tok3ds/saved/         downloaded videos and index.txt
 ```
 
 The certificate bundle is at `sdmc:/config/ssl/cacert.pem`.
+
+### How many videos can I download?
+
+The Saved list holds 48. Remove a video from Saved to make room for a new
+one.
+
+### Does CLEAR VIDEOS delete my downloads?
+
+No. CLEAR VIDEOS removes the temporary video files in `cache/`. The
+downloads in `saved/` stay until you remove them with REMOVE in the Saved
+list.
 
 ### How do I remove everything?
 
@@ -123,6 +134,18 @@ need Wi-Fi.
 
 ## Playback
 
+### Why is the video sideways?
+
+The big view turns a portrait video 90 degrees so it can use the wide top
+screen. Turn the console sideways. Press **X** or **NORMAL** to see the
+caption panel instead.
+
+### How do I make the video bigger?
+
+It opens in the big view. If you see the caption panel, press **X** or
+the **BIG** button. A portrait video is turned; turn the console
+sideways. Press **X** or **NORMAL** to go back to the caption panel.
+
 ### How many frames per second?
 
 The player follows the video timing and drops late frames. The result
@@ -136,14 +159,17 @@ Close the app from the Home Menu if it does not return.
 
 ### The video is sideways or small
 
-Portrait videos are shown in the left part of the top screen, next to the
-caption. The video keeps its shape; it is not cropped to fill the screen.
+The player opens in the big view. It turns a portrait video to fill the
+top screen. Turn the console sideways; turn it the other way if the
+picture is upside down. Press **X** or **NORMAL** for the smaller view
+with the caption. The video keeps its shape; it is not cropped.
 
 ### Can I save a video without playing it?
 
-Yes. Choose the row and tap **SAVE** (or press **Y**). The app downloads
-the file and adds it to Saved. Saved is separate from the cache; **CLEAR
-VIDEOS** does not remove it.
+Yes. Choose the row and tap **DOWNLOAD** (or press **Y**). The app
+downloads the file and adds it to Saved. Inside the player, the DOWNLOAD
+button and **Y** copy the file that is already on the SD card, so they
+work without Wi-Fi.
 
 ## Legal
 

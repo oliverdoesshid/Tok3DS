@@ -17,7 +17,8 @@ touch screen. Videos play with the console's hardware H.264 decoder.
 - For You, search and creator lists
 - Covers, captions, plays, likes, comments and shares
 - Hardware video decoding (MVD) on New models
-- Saved videos on the SD card
+- Downloads on the SD card, in the Saved list
+- Big video view: a portrait video is turned to fill the top screen
 - Offline copy of the last list
 - Region choice for the trend list
 - Next / repeat / back at the end of a video
@@ -36,9 +37,32 @@ touch screen. Videos play with the console's hardware H.264 decoder.
 
 ## Install
 
-1. Build `tiktok3ds.3dsx` and `tiktok3ds.cia` with
-   [docs/BUILD.md](docs/BUILD.md), or use a release when one is
-   published. The files are not in the git tree.
+### Install with FBI (QR code)
+
+<img src="docs/qr-cia.png" width="300" alt="FBI QR code for the newest Tok3DS CIA">
+
+The code points to the newest `.cia` release.
+
+1. Connect the console to the internet.
+2. In FBI, choose **Remote Install**, then **Scan QR Code**.
+3. Scan the code.
+4. Choose **Install and delete CIA** (or **Install**).
+5. Copy the certificate file from Requirements before the first start.
+
+The `.cia` is unsigned. Turn on the Luma3DS signature patch. It needs a
+**New** model.
+
+Direct link:
+<https://github.com/oliverdoesshid/Tok3DS/releases/latest/download/tiktok3ds.cia>
+
+If the code does not scan, download the `.cia` on a computer and copy it
+to the SD card. Then install the file in FBI.
+
+### Install from a file
+
+1. Download the newest release, or build `tiktok3ds.3dsx` and
+   `tiktok3ds.cia` with [docs/BUILD.md](docs/BUILD.md). The build files
+   are not in the git tree; the release has them.
 2. Copy the certificate bundle as shown above.
 3. Use one of these:
    - **.3dsx**: copy `tiktok3ds.3dsx` to `sdmc:/3ds/` and open it from
@@ -58,13 +82,20 @@ Full steps, updates and removal are in [docs/INSTALL.md](docs/INSTALL.md).
 | Up / Down | move the choice |
 | ZL / ZR | move a page of three |
 | A | play the chosen video |
-| Y | copy the video to Saved |
+| Y | download the video to Saved (list or player) |
+| X | switch the video view (player) |
 | B | back, or stop the video |
 | START | quit from the home screen |
 | Touch | every button and every row |
 
 In the player: **A** pauses, **B** stops, **R** goes to the next video,
-**L** to the previous one, **LEFT / RIGHT** jumps 10 seconds. The
+**L** to the previous one, **LEFT / RIGHT** jumps 10 seconds. **Y**
+downloads the video to Saved while it plays.
+
+The video opens in a **big view** on the whole top screen. A portrait
+video is turned 90 degrees, so turn the console sideways to watch it.
+Press **X** or **NORMAL** to see the caption panel; **BIG** goes back to
+the large view afterwards. The
 **Settings > After video** choice sets what happens when a video ends:
 **NEXT** starts the next video, **REPEAT** plays this one again, and
 **BACK** returns to the list.
@@ -82,7 +113,7 @@ Open **SETTINGS** at the bottom left of the home screen.
 | AFTER VIDEO | NEXT, REPEAT or BACK at the end of a video |
 | SERVICE KEY | Adds a paid data service key (not a TikTok login) |
 | CLEAR COVERS | Removes the cover pictures from the cache |
-| CLEAR VIDEOS | Removes the downloaded videos from the cache |
+| CLEAR VIDEOS | Removes the cached video files; Saved is not touched |
 | CLEAR LISTS | Removes the saved list answers; REFRESH asks again |
 
 The values live in `sdmc:/3ds/tok3ds/config.txt`:
@@ -131,9 +162,13 @@ your TikTok password into a homebrew app.
 
 ## Saved and cache
 
-Videos are about 12 MB each and stay in `cache/` after a look. A saved
-video is a copy in `saved/` plus an entry in `saved/index.txt`. Use
-**CLEAR VIDEOS** to get the space back; Saved is not touched.
+**DOWNLOAD** (or **Y**) downloads the video to `saved/` and adds it to
+the Saved list. In the player, the same button copies the file that is
+already on the SD card, so it works without Wi-Fi.
+
+Videos in `cache/` are about 12 MB each and stay there after a look.
+**CLEAR VIDEOS** removes those cached files. It does not touch Saved.
+The Saved list holds up to 48 videos; remove one to make room.
 
 Saved videos and the cached lists work without Wi-Fi. Covers load from
 the cache when they are there.

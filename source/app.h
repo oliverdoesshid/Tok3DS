@@ -64,4 +64,9 @@ enum {
 /* The biggest API answer the app reads. A 30 item answer is about 80 KB. */
 #define TT_JSON_MAX (768u * 1024u)
 
+/* Copy the video that is playing to the Saved list on the SD card.
+ * 0 is done, 1 is already there, -1 is full, -2 is a copy error and
+ * -3 is an index write error. */
+int app_save_current(void);
+
 #endif

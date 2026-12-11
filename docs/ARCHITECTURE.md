@@ -74,7 +74,11 @@ files; the textures are made again at each start.
 5. `play.c` copies the rows into a power-of-two staging buffer when the
    width needs it, then uses a display transfer to tile it into a
    texture. A power-of-two width goes straight to the texture.
-6. citro2d draws the texture and the caption panel.
+6. citro2d draws the texture and, in the normal view, the caption panel.
+   The big view uses `C2D_DrawImageAtRotated` for a portrait video, so it
+   fills the wide top screen when the console is turned.
+7. DOWNLOAD (or **Y**) copies the open MP4 to `saved/` and adds it to the
+   Saved list. The copy runs on the main thread.
 
 The decoder and the texture stop at 1024 pixels on a side. MVD input must
 be in the 0x30 window on a New 3DS; the app converts the address with
@@ -91,7 +95,7 @@ The player does not touch the audio. There is no AAC decoder for apps.
 /cache/c*.jpg        covers
 /cache/v*.mp4        downloaded videos
 /saved/index.txt     the Saved list
-/saved/*.mp4         saved videos
+/saved/*.mp4         downloaded videos
 ```
 
 The app makes the folders at the first start. The cache can be cleared

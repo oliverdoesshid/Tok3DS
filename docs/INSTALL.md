@@ -51,11 +51,31 @@ sdmc:/3ds/tok3ds/cache/
 sdmc:/3ds/tok3ds/saved/
 ```
 
+`saved/` holds each video you download with **DOWNLOAD** or **Y**. The
+Saved list reads `saved/index.txt`.
+
 A `.3dsx` is easy to update: replace the file. It cannot use the New 3DS
 speed or the decoder permission of a CIA. If the player says "No
 decoder", try the CIA.
 
 ### .cia (Home Menu title)
+
+#### Install from GitHub with a QR code
+
+<img src="qr-cia.png" width="300" alt="FBI QR code for the newest Tok3DS CIA">
+
+1. Connect the console to the internet.
+2. In **FBI**, choose **Remote Install**, then **Scan QR Code**.
+3. Scan the code.
+4. Choose **Install and delete CIA** (or **Install**).
+5. Do step 2 of this guide (the certificate file) before the first start.
+
+The code points to the newest `.cia` release:
+<https://github.com/oliverdoesshid/Tok3DS/releases/latest/download/tiktok3ds.cia>.
+If the code does not scan, download the `.cia` on a computer and copy it
+to the SD card. Then use the steps below.
+
+#### Install a file from the SD card
 
 1. Copy `tiktok3ds.cia` to the SD card.
 2. Start **FBI**.

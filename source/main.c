@@ -818,7 +818,7 @@ static void job_finished(void)
 
 		saved_path(v, dst, sizeof(dst));
 		if (saved_has(v->id)) {
-			status("This video is already in Saved.");
+			status("Already downloaded.");
 		} else if (gSavedN >= TT_MAX_VIDEOS) {
 			status("Saved is full. Remove a video first.");
 		} else if (copy_file(gVideoPath, dst)) {
@@ -829,7 +829,7 @@ static void job_finished(void)
 				message("Save failed", "The SD card did not take the list.");
 				return;
 			}
-			status("Saved to the SD card.");
+			status("Downloaded to Saved.");
 		} else {
 			message("Save failed", "The SD card did not take the copy.");
 			return;
@@ -915,7 +915,7 @@ static void start_video(int purpose)
 		status("This post is a picture, not a video.");
 		return;
 	}
-	if (!play_available()) {
+	if (purpose == 0 && !play_available()) {
 		message("New 3DS needed",
 			"The video decoder is a part of the New 3DS and the "
 			"New 2DS XL. This console can show the lists, but it "
@@ -1052,7 +1052,7 @@ static void save_index(void)
 	if (!v)
 		return;
 	if (saved_has(v->id)) {
-		status("This video is already in Saved.");
+		status("Already downloaded.");
 		return;
 	}
 	if (gSavedN >= TT_MAX_VIDEOS) {
@@ -1071,13 +1071,37 @@ static void save_index(void)
 				status("The SD card did not take the list.");
 				return;
 			}
-			status("Saved to the SD card.");
+			status("Downloaded to Saved.");
 		} else {
 			status("The SD card did not take the copy.");
 		}
 		return;
 	}
 	start_video(1);
+}
+
+/* The player calls this when Y or DOWNLOAD is pressed. The file is in the
+ * cache, so this is a copy on the SD card, not a new download. */
+int app_save_current(void)
+{
+	char dst[300];
+
+	if (!gPlaying.id[0] || !gPlayingPath[0])
+		return -2;
+	if (saved_has(gPlaying.id))
+		return 1;
+	if (gSavedN >= TT_MAX_VIDEOS)
+		return -1;
+	saved_path(&gPlaying, dst, sizeof(dst));
+	if (!copy_file(gPlayingPath, dst))
+		return -2;
+	gSaved[gSavedN++] = gPlaying;
+	if (saved_write() != 0) {
+		gSavedN--;
+		remove(dst);
+		return -3;
+	}
+	return 0;
 }
 
 static void remove_saved(void)
@@ -1438,7 +1462,10 @@ static void list_top(void)
 		snprintf(line, sizeof(line), "music: %s", v->music);
 		text_w(line, 154, 199, 0.36f, 238, C_DIM);
 	}
-	text("A  PLAY    Y  SAVE", 154, 218, 0.42f, C_PINK);
+	if (gScreen == SC_SAVED)
+		text("A  PLAY    B  BACK", 154, 218, 0.42f, C_PINK);
+	else
+		text("A  PLAY    Y  DOWNLOAD", 154, 218, 0.42f, C_PINK);
 }
 
 static void loading_top(void)
@@ -1456,7 +1483,7 @@ static void loading_top(void)
 	snprintf(line, sizeof(line), "%.*s", dots, "...");
 	text_mid(line, 94, 0.9f, C_PINK);
 	text_mid(gTask == TASK_JSON ? "Asking the data service" :
-		 (gTask == TASK_SAVE ? "Downloading, to keep" :
+		 (gTask == TASK_SAVE ? "Downloading to Saved" :
 		  "Downloading the video"), 118, 0.45f, C_DIM);
 	if (gTask == TASK_VIDEO || gTask == TASK_SAVE) {
 		box(40, 150, 320, 8, C_BAR);
@@ -1640,7 +1667,7 @@ static void list_bot(void)
 	} else {
 		button(6, FOOT_Y, 74, 32, "BACK", C_BAR, 0);
 		button(84, FOOT_Y, 74, 32, "PLAY", C_CYAN, 1);
-		button(162, FOOT_Y, 74, 32, "SAVE", C_PINK, 1);
+		button(162, FOOT_Y, 74, 32, "DOWNLOAD", C_PINK, 1);
 		button(240, FOOT_Y, 74, 32, "REFRESH", C_BAR, 0);
 	}
 }
