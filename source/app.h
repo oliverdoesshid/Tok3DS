@@ -9,7 +9,7 @@
 
 #include <stddef.h>
 
-#define TT_VERSION "1.1.1"
+#define TT_VERSION "1.1.2"
 
 /* Where the app keeps its files on the SD card. */
 #define TT_DIR       "sdmc:/3ds/tok3ds"
