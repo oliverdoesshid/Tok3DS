@@ -15,6 +15,13 @@ The Makefile uses `bannertool` when it is in `PATH` to put the banner in
 the CIA. Without it, the CIA is built with no banner. The icon is
 `icon.png`.
 
+Every build also remakes `docs/qr-cia.png`, the FBI install QR code. It
+needs Python and the `qrcode` package:
+
+```
+python -m pip install "qrcode[pil]"
+```
+
 Set `DEVKITPRO` and `DEVKITARM` if your install is not in
 `/opt/devkitpro`:
 
@@ -45,8 +52,9 @@ the two files a user needs stay in the folder.
 With `make` directly:
 
 ```
-make          # .3dsx and .cia
+make          # .3dsx, .cia and the FBI QR code
 make cia      # .cia only
+make qr       # FBI QR code only
 make clean    # remove the build folder and the outputs
 ```
 

@@ -7,6 +7,9 @@
 # The .3dsx runs from the Homebrew Launcher. The .cia is unsigned: install
 # it with Luma3DS and its signature patch. The .cia is the one that gets the
 # 124 MB, the 804 MHz clock and the video decoder permission.
+#
+# Every build also remakes docs/qr-cia.png (the FBI install code) with
+# python and the qrcode package: python -m pip install "qrcode[pil]"
 #---------------------------------------------------------------------------------
 ifeq ($(strip $(DEVKITARM)),)
 $(error "Please set DEVKITARM in your environment. export DEVKITARM=<path to>devkitARM")
@@ -41,11 +44,22 @@ SRC := $(wildcard $(SOURCES)/*.c)
 OBJ := $(patsubst $(SOURCES)/%.c,$(BUILD)/%.o,$(SRC))
 ICON := $(firstword $(wildcard icon.png) $(CTRULIB)/default_icon.png)
 
-.PHONY: all clean cia
+.PHONY: all clean cia qr
+
+# Python for the QR script: python3 or python on PATH, else a standard
+# Windows install. Empty when none is found.
+PYTHON := $(shell command -v python3 2>/dev/null || command -v python 2>/dev/null || ls /c/Users/*/AppData/Local/Programs/Python/Python*/python.exe 2>/dev/null | head -n 1)
 
 all: $(TARGET).3dsx $(TARGET).cia
+	@$(MAKE) --no-print-directory qr || echo "warning: FBI QR code not updated (see docs/BUILD.md)"
 
 cia: $(TARGET).cia
+
+# The FBI install QR code. It points at the newest release CIA, so it
+# only changes when tools/make_qr.py changes.
+qr:
+	@if [ -z "$(PYTHON)" ]; then echo "python not found: cannot make the QR code (see docs/BUILD.md)"; exit 1; fi
+	@$(PYTHON) tools/make_qr.py
 
 $(BUILD):
 	@mkdir -p $(BUILD)
